@@ -206,6 +206,7 @@
       <button id="ordner" disabled hidden>PDFs in Ordner speichern</button>
       <button id="zip" disabled>PDFs als ZIP herunterladen</button>
       <button id="drucken" class="sec" disabled>Alle direkt drucken</button>
+      <button id="belegungExport" class="sec" type="button">Spindbelegung als PDF exportieren</button>
     </div>
     <div class="hint" id="speicherHinweis"></div>
     <div id="status"></div>
@@ -222,6 +223,7 @@
       <button class="sec" id="planMinus" type="button" aria-label="Verkleinern">−</button>
       <button class="sec" id="planPlus" type="button" aria-label="Vergrößern">+</button>
       <button class="sec" id="planGanz" type="button" style="font-size:14px">Ganzer Plan</button>
+      <button class="sec" id="planExport" type="button" style="font-size:14px">Als PDF exportieren</button>
     </div>
     <div class="legende">
       <span><i style="background:#1e8a46"></i>belegt – unterschrieben</span>
@@ -757,11 +759,16 @@
     return doc;
   }
 
-  function appSpeichere(m) {
-    var b64 = erstellePdf(m).output("datauristring").split(",").pop();
-    var ergebnis = APP.speichere((m.ordner ? m.ordner + "/" : "") + m.datei, b64);
+  function appSpeichere(m) { return appSpeichereDoc(erstellePdf(m), (m.ordner ? m.ordner + "/" : "") + m.datei); }
+  function appSpeichereDoc(doc, relPfad) {
+    var b64 = doc.output("datauristring").split(",").pop();
+    var ergebnis = APP.speichere(relPfad, b64);
     if (!ergebnis || ergebnis.indexOf("FEHLER") === 0) throw new Error(ergebnis || "Speichern fehlgeschlagen");
     return ergebnis;
+  }
+  function schriften(doc) {
+    doc.addFileToVFS("Sans.ttf", SCHRIFT_NORMAL); doc.addFont("Sans.ttf", "Sans", "normal");
+    doc.addFileToVFS("Sans-Bold.ttf", SCHRIFT_FETT); doc.addFont("Sans-Bold.ttf", "Sans", "bold");
   }
   function herunterladen(blob, name) {
     var a = document.createElement("a");
@@ -1148,6 +1155,177 @@
     }, { passive: false });
     window.addEventListener("resize", function () { if (PLAN) setzeVB(passend(planVB)); });
   }
+
+  // ---------- Export: Spindbelegung als PDF (Gesamtplan, Übersicht, je Raum Plan + Tabelle) ----------
+  var FARBE = { erledigt: [30, 138, 70], belegt: [111, 211, 148], gesperrt: [107, 112, 121] };
+  function ladeBild(src) {
+    return new Promise(function (ok, fehl) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = fehl; i.src = src; });
+  }
+  // Ausschnitt (in Plan-Punkten) als JPEG; maxPx begrenzt die Bildbreite
+  function planAusschnitt(img, box, maxPx) {
+    var k = img.naturalWidth / PLAN.w;
+    var x0 = Math.max(box.x, PLAN.x), y0 = Math.max(box.y, PLAN.y);
+    var x1 = Math.min(box.x + box.w, PLAN.x + PLAN.w), y1 = Math.min(box.y + box.h, PLAN.y + PLAN.h);
+    var sw = (x1 - x0) * k, sh = (y1 - y0) * k, f = Math.min(1, maxPx / sw);
+    var c = document.createElement("canvas"); c.width = Math.round(sw * f); c.height = Math.round(sh * f);
+    var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, (x0 - PLAN.x) * k, (y0 - PLAN.y) * k, sw, sh, 0, 0, c.width, c.height);
+    var url = c.toDataURL("image/jpeg", 0.82); c.width = c.height = 0;
+    return { url: url, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+  }
+  // Plan-Ausschnitt mit farbigen Spinden in die PDF zeichnen (passt in Rahmen bx,by,bw,bh in mm)
+  function zeichnePlanInPdf(doc, img, box, bx, by, bw, bh, maxPx) {
+    var a = planAusschnitt(img, box, maxPx), f = Math.min(bw / a.box.w, bh / a.box.h);
+    var w = a.box.w * f, h = a.box.h * f, x = bx + (bw - w) / 2, y = by;
+    doc.addImage(a.url, "JPEG", x, y, w, h, undefined, "FAST");
+    doc.setDrawColor(180); doc.setLineWidth(0.2); doc.rect(x, y, w, h);
+    var belegt = belegtMap();
+    doc.setGState(new doc.GState({ opacity: 0.62, "stroke-opacity": 0.9 }));
+    Object.keys(PLAN.zellen).forEach(function (k) {
+      var n = +k, st = spindStatus(n, belegt), z = PLAN.zellen[k], c = FARBE[st];
+      if (!c) return;
+      if (z[0] + z[2] < a.box.x || z[1] + z[3] < a.box.y || z[0] > a.box.x + a.box.w || z[1] > a.box.y + a.box.h) return;
+      doc.setFillColor(c[0], c[1], c[2]); doc.setDrawColor(c[0] * 0.6, c[1] * 0.6, c[2] * 0.6); doc.setLineWidth(0.1);
+      doc.rect(x + (z[0] - a.box.x) * f, y + (z[1] - a.box.y) * f, z[2] * f, z[3] * f, "FD");
+    });
+    doc.setGState(new doc.GState({ opacity: 1, "stroke-opacity": 1 }));
+    return y + h;
+  }
+  function legendeInPdf(doc, x, y) {
+    doc.setFontSize(8); doc.setFont("Sans", "normal");
+    [["belegt – unterschrieben", FARBE.erledigt], ["belegt – noch offen", FARBE.belegt], ["frei", null], ["gesperrt", FARBE.gesperrt]].forEach(function (e) {
+      if (e[1]) { doc.setFillColor(e[1][0], e[1][1], e[1][2]); doc.rect(x, y - 2.8, 3.5, 3.5, "F"); }
+      else { doc.setDrawColor(120); doc.setLineWidth(0.2); doc.rect(x, y - 2.8, 3.5, 3.5); }
+      doc.setTextColor(0); doc.text(e[0], x + 5, y); x += 7 + doc.getTextWidth(e[0]) + 6;
+    });
+  }
+  function kopfInPdf(doc, titel, unter, breite) {
+    var logoB = 36, logoH = logoB / LOGO_SEITENVERHAELTNIS;
+    doc.addImage(LOGO, "PNG", breite - 12 - logoB, 8, logoB, logoH, "logo", "FAST");
+    doc.setTextColor(0); doc.setFont("Sans", "bold"); doc.setFontSize(16); doc.text(titel, 12, 15);
+    doc.setFont("Sans", "normal"); doc.setFontSize(9.5); doc.setTextColor(80); doc.text(unter, 12, 21); doc.setTextColor(0);
+  }
+  function exportRaeume() {
+    if (raeumeBereiche.length) return raeumeBereiche;
+    // ohne Räume-Liste: Räume aus der Mitarbeiterliste ableiten
+    var map = {};
+    mitarbeiter.forEach(function (m) {
+      var k = m.raum || "Ohne Raum", n = reineNummer(m.spind);
+      (map[k] = map[k] || { raum: k, g: "", verf: [], gesperrt: [] });
+      if (n !== null) map[k].verf.push(n);
+    });
+    return Object.keys(map).sort(sortierer.compare).map(function (k) { map[k].verf.sort(function (a, b) { return a - b; }); return map[k]; });
+  }
+  function statusText(st, m) {
+    if (st === "erledigt") return "unterschrieben " + (m && m.sig ? m.sig.datum : "");
+    return { belegt: "noch offen", frei: "frei", gesperrt: "gesperrt" }[st] || st;
+  }
+
+  async function exportiereBelegung() {
+    if (!mitarbeiter.length && !raeumeBereiche.length) { status("Bitte zuerst die Mitarbeiterliste laden.", "warn"); return; }
+    status("Spindbelegung wird erstellt …"); await warte(); await warte();
+    var belegt = belegtMap(), stand = heute(), raeume = exportRaeume();
+    var doc = new jspdf.jsPDF({ unit: "mm", format: "a4", orientation: PLAN ? "landscape" : "portrait", compress: true });
+    schriften(doc);
+    doc.setProperties({ title: "Spindbelegung – Stand " + stand });
+    var img = PLAN ? await ladeBild(PLAN.bild) : null;
+
+    // Zähler je Raum
+    var zeilen = raeume.map(function (r) {
+      var z = { raum: r, gesamt: 0, erledigt: 0, belegt: 0, frei: 0, gesperrt: 0 };
+      r.verf.concat(r.gesperrt).forEach(function (n) { var st = spindStatus(n, belegt); z.gesamt++; z[st] = (z[st] || 0) + 1; });
+      return z;
+    });
+    var summe = zeilen.reduce(function (a, z) { ["gesamt", "erledigt", "belegt", "frei", "gesperrt"].forEach(function (k) { a[k] += z[k]; }); return a; },
+      { gesamt: 0, erledigt: 0, belegt: 0, frei: 0, gesperrt: 0 });
+    var unter = "Stand: " + stand + " · " + (summe.erledigt + summe.belegt) + " Spinde belegt, davon " + summe.erledigt + " unterschrieben, " +
+      summe.belegt + " noch offen · " + summe.frei + " frei · " + summe.gesperrt + " gesperrt";
+
+    // Seite 1: Gesamtplan (Querformat)
+    if (PLAN) {
+      kopfInPdf(doc, "Spindbelegung – Gesamtplan", unter, 297);
+      zeichnePlanInPdf(doc, img, { x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h }, 12, 27, 273, 168, 3600);
+      legendeInPdf(doc, 12, 203);
+      doc.addPage("a4", "portrait");
+    }
+
+    // Übersicht (Hochformat)
+    kopfInPdf(doc, "Spindbelegung – Übersicht", "Stand: " + stand, 210);
+    var y = 34, sp = [12, 40, 62, 82, 104, 136, 156, 176];
+    doc.setFont("Sans", "bold"); doc.setFontSize(9);
+    ["Raum", "Bereich", "Spinde", "belegt", "unterschrieben", "offen", "frei", "gesperrt"].forEach(function (t, i) { doc.text(t, sp[i], y); });
+    doc.setLineWidth(0.3); doc.line(12, y + 1.5, 198, y + 1.5); y += 6.5;
+    doc.setFont("Sans", "normal");
+    zeilen.concat([{ raum: { raum: "Summe", g: "" }, gesamt: summe.gesamt, erledigt: summe.erledigt, belegt: summe.belegt, frei: summe.frei, gesperrt: summe.gesperrt }]).forEach(function (z, i, a) {
+      if (i === a.length - 1) { doc.line(12, y - 4.5, 198, y - 4.5); doc.setFont("Sans", "bold"); }
+      [z.raum.raum, gText(z.raum.g), String(z.gesamt), String(z.erledigt + z.belegt), String(z.erledigt), String(z.belegt), String(z.frei), String(z.gesperrt)]
+        .forEach(function (t, k) { doc.text(t, sp[k], y); });
+      y += 6;
+    });
+    doc.setFont("Sans", "normal");
+
+    // Mitarbeiter, die noch nicht unterschrieben haben / ohne Spind im Plan
+    var offen = mitarbeiter.filter(function (m) { return !m.sig; });
+    var ohneSpind = mitarbeiter.filter(function (m) { var n = reineNummer(m.spind); return n === null || (raeumeBereiche.length && !raumVonSpind(n)); });
+    function liste(titel, leute) {
+      if (!leute.length) return;
+      y += 6; if (y > 270) { doc.addPage("a4", "portrait"); y = 20; }
+      doc.setFont("Sans", "bold"); doc.setFontSize(11); doc.text(titel + " (" + leute.length + ")", 12, y); y += 6;
+      doc.setFont("Sans", "normal"); doc.setFontSize(9);
+      leute.forEach(function (m) {
+        if (y > 285) { doc.addPage("a4", "portrait"); y = 20; }
+        doc.text(doc.splitTextToSize([m.nach, m.vor].filter(Boolean).join(", "), 80)[0], 12, y);
+        doc.text(m.spind ? "Spind " + m.spind : "ohne Spind", 96, y);
+        doc.text(m.raum ? "Raum " + m.raum : "", 126, y);
+        y += 5;
+      });
+    }
+    liste("Noch nicht unterschrieben", offen);
+    liste("Spind nicht in der Räume-Liste / ohne Spind", ohneSpind);
+
+    // Je Raum: Plan-Ausschnitt + Tabelle aller Spinde
+    zeilen.forEach(function (z) {
+      var r = z.raum;
+      doc.addPage("a4", "portrait");
+      kopfInPdf(doc, "Raum " + r.raum + (r.g ? " · " + gText(r.g) : ""),
+        "Stand: " + stand + " · " + z.gesamt + " Spinde: " + (z.erledigt + z.belegt) + " belegt (" + z.erledigt + " unterschrieben, " + z.belegt + " offen), " + z.frei + " frei, " + z.gesperrt + " gesperrt", 210);
+      var y2 = 27, box = PLAN && raumBox(r, 25);
+      if (box) { y2 = zeichnePlanInPdf(doc, img, box, 12, 27, 186, 105, 2000) + 4; legendeInPdf(doc, 12, y2 + 2); y2 += 8; }
+      // Tabelle: alle Spinde des Raums + Mitarbeiter mit Spind außerhalb der Liste
+      var nummern = r.verf.concat(r.gesperrt).sort(function (a, b) { return a - b; });
+      var eintraege = nummern.map(function (n) { var m = belegt[n]; return { nr: String(n), m: m, st: spindStatus(n, belegt) }; });
+      mitarbeiter.forEach(function (m) {
+        var n = reineNummer(m.spind);
+        if (raumKey(m.raum) === raumKey(r.raum) && (n === null || nummern.indexOf(n) < 0)) eintraege.push({ nr: m.spind || "–", m: m, st: "nicht in Liste" });
+      });
+      var spalten = [12, 106], zeileH = 4.6, kopfY = y2 + 4, spalte = 0, yy = kopfY + 5;
+      function tabKopf(x, yk) {
+        doc.setFont("Sans", "bold"); doc.setFontSize(8.5);
+        doc.text("Spind", x, yk); doc.text("Name", x + 12, yk); doc.text("Status", x + 52, yk);
+        doc.setLineWidth(0.2); doc.line(x, yk + 1.2, x + 90, yk + 1.2); doc.setFont("Sans", "normal");
+      }
+      tabKopf(spalten[0], kopfY); tabKopf(spalten[1], kopfY);
+      eintraege.forEach(function (e) {
+        if (yy > 288) {
+          if (spalte === 0) { spalte = 1; yy = kopfY + 5; }
+          else { doc.addPage("a4", "portrait"); kopfInPdf(doc, "Raum " + r.raum + " (Fortsetzung)", "Stand: " + stand, 210); kopfY = 31; tabKopf(spalten[0], kopfY); tabKopf(spalten[1], kopfY); spalte = 0; yy = kopfY + 5; }
+        }
+        var x = spalten[spalte], c = FARBE[e.st];
+        if (c) { doc.setFillColor(c[0], c[1], c[2]); doc.rect(x, yy - 2.9, 2.2, 3.4, "F"); }
+        doc.setFontSize(8.5); doc.setTextColor(e.st === "frei" ? 130 : 0);
+        doc.text(e.nr, x + 3.5, yy);
+        doc.text(e.m ? doc.splitTextToSize([e.m.nach, e.m.vor].filter(Boolean).join(", "), 38)[0] : "", x + 12, yy);
+        doc.text(statusText(e.st, e.m), x + 52, yy);
+        doc.setTextColor(0); yy += zeileH;
+      });
+    });
+
+    var name = "Spindbelegung_" + new Date().toISOString().slice(0, 10) + ".pdf";
+    if (APP) { try { status("Spindbelegung gespeichert: " + appSpeichereDoc(doc, name)); } catch (e) { status(e.message, "warn"); } }
+    else { herunterladen(doc.output("blob"), name); status("Spindbelegung als PDF heruntergeladen: " + name); }
+  }
+  $("belegungExport").onclick = function () { exportiereBelegung().catch(function (e) { status("Export fehlgeschlagen: " + e.message, "warn"); }); };
+  $("planExport").onclick = $("belegungExport").onclick;
 
   // ---------- Spindplan aus PDF einlesen (pdf.js, läuft komplett auf dem Gerät) ----------
   // Spindnummern = reine Zahlen in der häufigsten Schriftgröße, die eine Nachbarnummer (n±1) haben.
