@@ -44,6 +44,13 @@ def main():
     breite, hoehe = unpack(">II", logo.read_bytes()[16:24])
     html = html.replace("/*__LOGO__*/", base64.b64encode(logo.read_bytes()).decode(), 1)
     html = html.replace("/*__LOGO_RATIO__*/", f"{breite / hoehe:.4f}", 1)
+    # Spindplan (aus plan_aus_pdf.py): Bild + Spindpositionen
+    plan_json, plan_bild = HIER / "spindplan.json", HIER / "plan.webp"
+    if plan_json.exists() and plan_bild.exists():
+        import json
+        daten = json.loads(plan_json.read_text(encoding="utf-8"))
+        daten["bild"] = "data:image/webp;base64," + base64.b64encode(plan_bild.read_bytes()).decode()
+        html = html.replace("/*__SPINDPLAN__*/null", json.dumps(daten, separators=(",", ":")), 1)
     ZIEL.write_text(html, encoding="utf-8")
     print(f"Geschrieben: {ZIEL} ({ZIEL.stat().st_size // 1024} KB)")
 

@@ -117,6 +117,29 @@
   details.einst { margin-top: 14px; font-size: 14px; }
   details.einst summary { cursor: pointer; color: var(--muted); }
 
+  /* Spindplan */
+  .plan-werkzeuge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .plan-werkzeuge select { width: auto; min-width: 200px; }
+  .plan-werkzeuge button { font-size: 18px; padding: 6px 14px; min-width: 44px; }
+  .plan-rahmen { position: relative; height: 62vh; min-height: 320px; border: 1px solid var(--line); border-radius: 8px;
+    overflow: hidden; background: #fff; touch-action: none; cursor: grab; }
+  .plan-rahmen svg, .mini-plan svg { width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; }
+  .legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; margin: 6px 0 10px; }
+  .legende i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; border: 1px solid rgba(0,0,0,.35); }
+  .plan-info { min-height: 26px; font-size: 14px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .plan-info button { font-size: 13px; padding: 6px 12px; }
+  svg .z { stroke-width: 0.8; pointer-events: all; }
+  svg .z.frei { fill: #ffffff; fill-opacity: 0; stroke: none; }
+  svg .z.erledigt { fill: #1e8a46; fill-opacity: .62; stroke: #0f5c2c; }
+  svg .z.belegt { fill: #6fd394; fill-opacity: .55; stroke: #1e8a46; }
+  svg .z.gesperrt { fill: #6b7079; fill-opacity: .55; stroke: #444; }
+  svg .z.wahl { fill: #1f5fbf; fill-opacity: .6; stroke: #0b3c8c; stroke-width: 2.5; animation: puls 1.1s ease-in-out infinite; }
+  @keyframes puls { 50% { fill-opacity: .15; } }
+  .mini-plan { height: 240px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 10px; background: #fff; }
+  .mini-plan .z.frei.waehlbar { stroke: #1f5fbf; stroke-opacity: .55; stroke-dasharray: 2 2; cursor: pointer; }
+  .mini-plan .z.frei.waehlbar:hover { fill: #1f5fbf; fill-opacity: .2; }
+  button.linkbtn { background: none; color: var(--accent); padding: 0; font-size: inherit; text-decoration: underline; border-radius: 0; }
+
   #druck { display: none; }
   @page { size: A4; margin: 0; }
   @media print {
@@ -186,6 +209,25 @@
     </div>
     <div class="preview-wrap" id="vorschauWrap" hidden><div id="vorschau"></div></div>
   </div>
+
+  <div class="card" id="planKarte" hidden>
+    <h2><span class="num">3</span> Spindplan</h2>
+    <div class="plan-werkzeuge">
+      <select id="planRaum" aria-label="Raum anzeigen"><option value="">Ganzer Plan</option></select>
+      <button class="sec" id="planMinus" type="button" aria-label="Verkleinern">−</button>
+      <button class="sec" id="planPlus" type="button" aria-label="Vergrößern">+</button>
+      <button class="sec" id="planGanz" type="button" style="font-size:14px">Ganzer Plan</button>
+    </div>
+    <div class="legende">
+      <span><i style="background:#1e8a46"></i>belegt – unterschrieben</span>
+      <span><i style="background:#9fe0b6"></i>belegt – noch offen</span>
+      <span><i style="background:#fff"></i>frei</span>
+      <span><i style="background:#9a9ea5"></i>gesperrt</span>
+      <span><i style="background:#1f5fbf"></i>ausgewählt</span>
+    </div>
+    <div class="plan-rahmen" id="planRahmen"></div>
+    <div class="plan-info" id="planInfo">Spind antippen für Details. Verschieben mit dem Finger, Zoomen mit zwei Fingern oder +/−.</div>
+  </div>
 </div>
 
 <div class="overlay" id="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="ovTitel">
@@ -227,6 +269,8 @@
       <button class="sec" id="neuWuerfeln" type="button">Andere Nummer</button>
     </div>
     <div class="hint" id="neuSpindInfo"></div>
+    <div class="mini-plan" id="miniPlan" hidden></div>
+    <div class="hint" id="miniHinweis" hidden>Blau = ausgewählter Spind. Einen freien Spind (gestrichelt) antippen, um ihn zu wählen.</div>
     <details class="einst" id="einstMax">
       <summary>Höchste Spindnummer: <b id="maxAnzeige"></b></summary>
       <label for="maxSpind">Höchste vorhandene Spindnummer (für Vorschläge)</label>
@@ -245,6 +289,7 @@
 <script>/*__XLSX__*/</script>
 <script>/*__JSPDF__*/</script>
 <script>/*__JSZIP__*/</script>
+<script>var SPINDPLAN = /*__SPINDPLAN__*/null;</script>
 <script>var LOGO = "data:image/png;base64,/*__LOGO__*/", LOGO_SEITENVERHAELTNIS = /*__LOGO_RATIO__*/;</script>
 <script>var SCHRIFT_NORMAL = "/*__FONT_REGULAR__*/", SCHRIFT_FETT = "/*__FONT_BOLD__*/";</script>
 <script>
@@ -468,6 +513,7 @@
     $("raeumeInfo").innerHTML = "Räume-Liste: <b>" + raeumeBereiche.length + "</b> Räume" + (h || d ? " (" + h + " Herren, " + d + " Damen)" : "") +
       ", <b>" + spinde + "</b> verfügbare Spinde" + (raeumeQuelle ? " – aus " + esc(raeumeQuelle) : "");
     $("raeumeLaden").textContent = "Räume-Liste ändern";
+    fuellePlanRaeume(); planAktualisieren();
   }
   dbGet("raeume2").then(function (v) { if (v && v.liste && !raeumeBereiche.length) { raeumeBereiche = v.liste; raeumeQuelle = v.quelle || ""; zeigeRaeumeInfo(); if (mitarbeiter.length) zeigeListe(); } });
   $("raeumeLaden").onclick = function () { $("raeumeDatei").click(); };
@@ -560,7 +606,7 @@
       '<div class="list-wrap"><table><thead><tr><th class="x" title="Auswahl für die Sammel-Knöpfe unten (Ordner/ZIP/Drucken)">Auswahl</th><th>Nachname, Vorname</th><th>Spind</th>' + (mitRaum ? "<th>Raum</th>" : "") + '<th>Ordner / Dateiname</th><th>Status</th><th></th></tr></thead><tbody>';
     mitarbeiter.forEach(function (m, i) {
       html += '<tr' + (m.sig ? ' class="erledigt"' : "") + '><td class="x"><input type="checkbox" data-i="' + i + '"' + (m.an ? " checked" : "") + "></td><td>" +
-        esc([m.nach, m.vor].filter(Boolean).join(", ")) + (m.manuell ? '<span class="tag-hand">von Hand</span>' : "") + "</td><td>" + (m.spind ? esc(m.spind) : '<span class="hint">–</span>') + "</td>" +
+        esc([m.nach, m.vor].filter(Boolean).join(", ")) + (m.manuell ? '<span class="tag-hand">von Hand</span>' : "") + "</td><td>" + (m.spind ? (PLAN && PLAN.zellen[reineNummer(m.spind)] ? '<button class="linkbtn" type="button" data-plan="' + reineNummer(m.spind) + '" title="Im Spindplan zeigen">' + esc(m.spind) + "</button>" : esc(m.spind)) : '<span class="hint">–</span>') + "</td>" +
         (mitRaum ? "<td>" + (m.raum ? esc(m.raum) : '<span class="hint">–</span>') + "</td>" : "") + '<td class="datei">' +
         (m.ordner ? "<b>" + esc(m.ordner) + "</b>/" : "") + esc(m.datei) + "</td><td>" +
         (m.sig ? '<span class="badge-ok"><i>✔</i>Erledigt</span><div class="sig-info">' + esc(m.sig.datum) +
@@ -596,8 +642,10 @@
     });
     $("alle").onclick = function () { mitarbeiter.forEach(function (m) { m.an = true; }); zeigeListe(); };
     $("keine").onclick = function () { mitarbeiter.forEach(function (m) { m.an = false; }); zeigeListe(); };
+    $("liste").querySelectorAll("button[data-plan]").forEach(function (b) { b.onclick = function () { zeigeImPlan(+b.dataset.plan); }; });
     wendeFilterAn();
     aktualisiereKnoepfe();
+    planAktualisieren();
   }
 
   // ---------- Suche ----------
@@ -866,6 +914,7 @@
       if (document.activeElement === $("neuSpind")) $("neuSpind").select();   // Tippen ersetzt den Vorschlag
     } else if (akt === letzterVorschlag) { $("neuSpind").value = ""; letzterVorschlag = ""; }
     $("neuSpindInfo").textContent = v.text;
+    zeichneMiniPlan();
   }
   function fuelleRaumWahl() {
     var sel = $("neuRaumWahl"), alt = sel.value, g = gewaehltesG(), belegt = belegteNummern();
@@ -896,12 +945,14 @@
     neuFehler(""); zeigeMax(); letzterVorschlag = "";
     if (mitListe) { $("neuSpindInfo").textContent = "Bitte zuerst das Geschlecht wählen – dann wird ein passender Spind vorgeschlagen."; }
     else wuerfeln();
+    zeichneMiniPlan();
     $("neuDialog").hidden = false; $("neuVor").focus();
   };
   document.querySelectorAll('input[name="neuG"]').forEach(function (e) {
     e.addEventListener("change", function () { if (raeumeBereiche.length) fuelleRaumWahl(); wuerfeln(true); });
   });
-  $("neuRaumWahl").addEventListener("change", function () { wuerfeln(true); });
+  $("neuRaumWahl").addEventListener("change", function () { wuerfeln(true); zeichneMiniPlan(); });
+  $("neuSpind").addEventListener("input", function () { zeichneMiniPlan(); });
   $("neuWuerfeln").onclick = function () { wuerfeln(); };
   $("neuSpind").addEventListener("focus", function () { var f = this; setTimeout(function () { f.select(); }, 0); });
   $("neuRaum").addEventListener("change", function () { wuerfeln(true); });
@@ -953,6 +1004,185 @@
     }
   }
   $("neuUnterschreiben").onclick = function () { neuSpeichern(true); };
+
+  // ---------- Spindplan (Grundriss mit Markierungen) ----------
+  var PLAN = window.SPINDPLAN || null;
+  var planVB = null, planWahl = null;
+  if (PLAN) { $("planKarte").hidden = false; planVB = { x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h }; }
+
+  function raumVonSpind(n) {
+    return raeumeBereiche.find(function (r) { return r.verf.indexOf(n) >= 0 || r.gesperrt.indexOf(n) >= 0; }) || null;
+  }
+  function belegtMap() {
+    var b = {};
+    mitarbeiter.forEach(function (m) { var n = reineNummer(m.spind); if (n !== null) b[n] = m; });
+    return b;
+  }
+  function spindStatus(n, belegt) {
+    var m = belegt[n];
+    if (m) return m.sig ? "erledigt" : "belegt";
+    var r = raumVonSpind(n);
+    if (r) return r.gesperrt.indexOf(n) >= 0 ? "gesperrt" : "frei";
+    return raeumeBereiche.length ? "fremd" : "frei";
+  }
+  function raumBox(r, rand) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    r.verf.concat(r.gesperrt).forEach(function (n) {
+      var z = PLAN.zellen[n]; if (!z) return;
+      x0 = Math.min(x0, z[0]); y0 = Math.min(y0, z[1]); x1 = Math.max(x1, z[0] + z[2]); y1 = Math.max(y1, z[1] + z[3]);
+    });
+    if (x0 === Infinity) return null;
+    rand = rand == null ? 30 : rand;
+    return { x: x0 - rand, y: y0 - rand, w: x1 - x0 + 2 * rand, h: y1 - y0 + 2 * rand };
+  }
+  function svgPlan(vb, opt) {
+    opt = opt || {};
+    var belegt = belegtMap(), teile = [];
+    Object.keys(PLAN.zellen).forEach(function (k) {
+      var n = +k, z = PLAN.zellen[k], st = spindStatus(n, belegt);
+      if (st === "fremd" && n !== opt.wahl) return;
+      var kl = "z " + st + (n === opt.wahl ? " wahl" : "") + (opt.waehlbar && opt.waehlbar(n, st) ? " waehlbar" : "");
+      teile.push('<rect class="' + kl + '" data-n="' + n + '" x="' + z[0] + '" y="' + z[1] + '" width="' + z[2] + '" height="' + z[3] + '" rx="1.5"/>');
+    });
+    return '<svg viewBox="' + [vb.x, vb.y, vb.w, vb.h].join(" ") + '" preserveAspectRatio="xMidYMid meet">' +
+      '<image href="' + PLAN.bild + '" x="' + PLAN.x + '" y="' + PLAN.y + '" width="' + PLAN.w + '" height="' + PLAN.h + '"/>' +
+      teile.join("") + "</svg>";
+  }
+
+  // --- großer Plan ---
+  function planAktualisieren() {
+    if (!PLAN) return;
+    $("planRahmen").innerHTML = svgPlan(planVB, { wahl: planWahl });
+  }
+  function setzeVB(vb) {
+    var minW = 120, maxW = PLAN.w * 1.1;
+    if (vb.w < minW) { vb.x += (vb.w - minW) / 2; vb.y += (vb.h - minW * vb.h / vb.w) / 2; vb.h = minW * vb.h / vb.w; vb.w = minW; }
+    if (vb.w > maxW) { vb.x += (vb.w - maxW) / 2; vb.y += (vb.h - maxW * vb.h / vb.w) / 2; vb.h = maxW * vb.h / vb.w; vb.w = maxW; }
+    planVB = vb;
+    var svg = $("planRahmen").querySelector("svg");
+    if (svg) svg.setAttribute("viewBox", [vb.x, vb.y, vb.w, vb.h].join(" "));
+  }
+  // Sichtbereich an das Seitenverhältnis des Rahmens anpassen (damit Zoom/Verschieben exakt rechnen)
+  function passend(vb) {
+    var rr = $("planRahmen").getBoundingClientRect(), ar = rr.width / Math.max(rr.height, 1);
+    if (!rr.width) return vb;
+    if (vb.w / vb.h > ar) { var nh = vb.w / ar; return { x: vb.x, y: vb.y - (nh - vb.h) / 2, w: vb.w, h: nh }; }
+    var nw = vb.h * ar; return { x: vb.x - (nw - vb.w) / 2, y: vb.y, w: nw, h: vb.h };
+  }
+  function zoomUm(f, px, py) {
+    var vb = passend(planVB), rr = $("planRahmen").getBoundingClientRect();
+    var cx = vb.x + (px == null ? 0.5 : px / rr.width) * vb.w, cy = vb.y + (py == null ? 0.5 : py / rr.height) * vb.h;
+    setzeVB({ x: cx - (cx - vb.x) / f, y: cy - (cy - vb.y) / f, w: vb.w / f, h: vb.h / f });
+  }
+  function fuellePlanRaeume() {
+    if (!PLAN) return;
+    var sel = $("planRaum"), alt = sel.value;
+    sel.innerHTML = '<option value="">Ganzer Plan</option>' + raeumeBereiche.map(function (r) {
+      return '<option value="' + esc(r.raum) + '">Raum ' + esc(r.raum) + (r.g ? " · " + gText(r.g) : "") + "</option>";
+    }).join("");
+    sel.value = alt;
+  }
+  if (PLAN) {
+    $("planPlus").onclick = function () { zoomUm(1.5); };
+    $("planMinus").onclick = function () { zoomUm(1 / 1.5); };
+    $("planGanz").onclick = function () { $("planRaum").value = ""; setzeVB(passend({ x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h })); };
+    $("planRaum").onchange = function () {
+      var r = raumInfo(this.value), b = r && raumBox(r, 40);
+      setzeVB(passend(b || { x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h }));
+    };
+    // Verschieben (1 Finger/Maus), Zoomen (2 Finger, Mausrad), Antippen
+    var zeiger = {}, start = null, bewegt = 0;
+    var rahmen = $("planRahmen");
+    rahmen.addEventListener("pointerdown", function (e) {
+      rahmen.setPointerCapture(e.pointerId);
+      zeiger[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (Object.keys(zeiger).length === 1) { bewegt = 0; start = { x: e.clientX, y: e.clientY, ziel: e.target }; }
+      planVB = passend(planVB);
+    });
+    rahmen.addEventListener("pointermove", function (e) {
+      if (!zeiger[e.pointerId]) return;
+      var alt = zeiger[e.pointerId], ids = Object.keys(zeiger), rr = rahmen.getBoundingClientRect();
+      var skala = planVB.w / rr.width;
+      if (ids.length === 1) {
+        var dx = e.clientX - alt.x, dy = e.clientY - alt.y; bewegt += Math.abs(dx) + Math.abs(dy);
+        setzeVB({ x: planVB.x - dx * skala, y: planVB.y - dy * skala, w: planVB.w, h: planVB.h });
+      } else if (ids.length === 2) {
+        var anderer = zeiger[ids[0] == e.pointerId ? ids[1] : ids[0]];
+        var d0 = Math.hypot(alt.x - anderer.x, alt.y - anderer.y), d1 = Math.hypot(e.clientX - anderer.x, e.clientY - anderer.y);
+        if (d0 > 0) zoomUm(d1 / d0, (e.clientX + anderer.x) / 2 - rr.left, (e.clientY + anderer.y) / 2 - rr.top);
+        bewegt += 100;
+      }
+      zeiger[e.pointerId] = { x: e.clientX, y: e.clientY };
+    });
+    function ende(e) {
+      var war = Object.keys(zeiger).length;
+      delete zeiger[e.pointerId];
+      if (war === 1 && bewegt < 8 && start && start.ziel && start.ziel.dataset && start.ziel.dataset.n) zeigeSpindInfo(+start.ziel.dataset.n);
+      if (!Object.keys(zeiger).length) start = null;
+    }
+    rahmen.addEventListener("pointerup", ende);
+    rahmen.addEventListener("pointercancel", ende);
+    rahmen.addEventListener("wheel", function (e) {
+      e.preventDefault(); var rr = rahmen.getBoundingClientRect();
+      zoomUm(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rr.left, e.clientY - rr.top);
+    }, { passive: false });
+    window.addEventListener("resize", function () { setzeVB(passend(planVB)); });
+    requestAnimationFrame(function () { planVB = passend(planVB); planAktualisieren(); });
+  }
+
+  function zeigeSpindInfo(n) {
+    planWahl = n; planAktualisieren();
+    var belegt = belegtMap(), m = belegt[n], r = raumVonSpind(n), st = spindStatus(n, belegt);
+    var t = "<b>Spind " + n + "</b>" + (r ? " · Raum " + esc(r.raum) + (r.g ? " (" + gText(r.g) + ")" : "") : (raeumeBereiche.length ? " · nicht in der Räume-Liste" : "")) + " · ";
+    if (m) t += "belegt: <b>" + esc(m.name) + "</b> – " + (m.sig ? "unterschrieben am " + esc(m.sig.datum) : "noch nicht unterschrieben");
+    else t += st === "gesperrt" ? "gesperrt" : st === "frei" ? "frei" : "–";
+    var knoepfe = "";
+    if (m) knoepfe = '<button class="sec" type="button" id="infoListe">In der Liste zeigen</button>' + (!m.sig ? '<button type="button" id="infoSign">Unterschreiben</button>' : "");
+    else if (st === "frei" && r) knoepfe = '<button class="sec" type="button" id="infoNeu">Neuen Mitarbeiter auf diesen Spind</button>';
+    $("planInfo").innerHTML = "<span>" + t + "</span>" + knoepfe;
+    if ($("infoListe")) $("infoListe").onclick = function () {
+      $("suche").value = m.name; $("filter").value = "alle"; wendeFilterAn(); $("suche").scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    if ($("infoSign")) $("infoSign").onclick = function () { oeffneUnterschrift(m); };
+    if ($("infoNeu")) $("infoNeu").onclick = function () {
+      $("neuMa").onclick();
+      if (r.g) { var radio = document.querySelector('input[name="neuG"][value="' + r.g + '"]'); if (radio) { radio.checked = true; fuelleRaumWahl(); } }
+      $("neuRaumWahl").value = r.raum; $("neuSpind").value = n; letzterVorschlag = "";
+      $("neuSpindInfo").textContent = "Spind " + n + " in Raum " + r.raum + " aus dem Plan gewählt.";
+      zeichneMiniPlan();
+    };
+  }
+  function zeigeImPlan(n) {
+    if (!PLAN || !PLAN.zellen[n]) return;
+    var z = PLAN.zellen[n];
+    $("planRaum").value = "";
+    setzeVB(passend({ x: z[0] + z[2] / 2 - 250, y: z[1] + z[3] / 2 - 170, w: 500, h: 340 }));
+    zeigeSpindInfo(n);
+    $("planKarte").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // --- kleine Vorschau im Dialog „Mitarbeiter hinzufügen“ ---
+  function zeichneMiniPlan() {
+    var n = reineNummer($("neuSpind").value), g = gewaehltesG();
+    var r = (n !== null && raumVonSpind(n)) || (raeumeBereiche.length ? raumInfo(gewaehlterRaum()) : null);
+    var box = r && raumBox(r, 25);
+    if (!PLAN || !box) { $("miniPlan").hidden = true; $("miniHinweis").hidden = true; return; }
+    var passend2 = passendeRaeume(g).map(function (x) { return raumKey(x.raum); });
+    $("miniPlan").innerHTML = svgPlan(box, {
+      wahl: n !== null && PLAN.zellen[n] ? n : null,
+      waehlbar: function (k, st) { var rr = raumVonSpind(k); return st === "frei" && rr && (!g || passend2.indexOf(raumKey(rr.raum)) >= 0); }
+    });
+    $("miniPlan").hidden = false; $("miniHinweis").hidden = false;
+  }
+  $("miniPlan").addEventListener("click", function (e) {
+    var el = e.target;
+    if (!el.classList || !el.classList.contains("waehlbar")) return;
+    var n = +el.dataset.n, r = raumVonSpind(n);
+    $("neuSpind").value = n; letzterVorschlag = "";
+    if (!$("neuRaumWahl").hidden && $("neuRaumWahl").value) $("neuRaumWahl").value = r.raum;
+    $("neuSpindInfo").textContent = "Spind " + n + " in Raum " + r.raum + (r.g ? " (" + gText(r.g) + ")" : "") + " im Plan gewählt.";
+    zeichneMiniPlan();
+  });
 
   // ---------- Unterschrift per Touch ----------
   var pad = $("pad"), ctx = pad.getContext("2d"), aktuell = null, leer = true, zeichnet = false, punkte = [];
