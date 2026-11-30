@@ -190,6 +190,8 @@
       <div class="speicherort">
         <span id="sigOrdnerInfo"></span>
         <button class="sec" id="sigOrdner" type="button" hidden>Speicherort festlegen</button>
+        <button class="sec" id="abgleich" type="button">Mit unterschriebenen PDFs abgleichen</button>
+        <input type="file" id="abgleichDateien" multiple accept=".pdf,application/pdf" webkitdirectory hidden>
       </div>
       <div class="suche-zeile">
         <input type="search" id="suche" placeholder="Suchen: Name, Spindnummer oder Raum …" autocomplete="off">
@@ -644,6 +646,7 @@
     $("liste").querySelectorAll("button[data-pdf]").forEach(function (b) {
       b.onclick = function () {
         var m = mitarbeiter[+b.dataset.pdf];
+        if (nurAbgeglichen(m)) { status("Die unterschriebene PDF von " + m.name + " liegt bereits vor" + (m.sig.pfad ? ": " + m.sig.pfad : "") + ".", "warn"); return; }
         if (!APP) { herunterladen(erstellePdf(m).output("blob"), m.datei); return; }
         try { status("Gespeichert: " + appSpeichere(m)); } catch (e) { status(e.message, "warn"); }
       };
@@ -677,6 +680,11 @@
     if (sichtbar.length === 1) oeffneUnterschrift(mitarbeiter[+sichtbar[0].querySelector("[data-i]").dataset.i]);
   });
   function ausgewaehlt() { return mitarbeiter.filter(function (m) { return m.an; }); }
+  // Aus PDFs abgeglichene Unterschriften haben hier kein Unterschriftsbild: deren PDF liegt bereits vor
+  // und darf nicht durch eine neu erzeugte (ohne Unterschrift) überschrieben werden.
+  function nurAbgeglichen(m) { return !!(m.sig && m.sig.ausPdf); }
+  function exportierbar() { return ausgewaehlt().filter(function (m) { return !nurAbgeglichen(m); }); }
+  function hinweisUebersprungen(n) { return n ? " " + n + " bereits unterschriebene PDF(s) aus dem Abgleich wurden nicht neu erzeugt." : ""; }
   function aktualisiereKnoepfe() {
     var n = ausgewaehlt().length, t = n === 1 ? "1 PDF" : n + " PDFs";
     ["ordner", "zip", "drucken"].forEach(function (id) { $(id).disabled = !n; });
@@ -753,8 +761,10 @@
     if (m.sig) {
       doc.setFontSize(11);
       doc.text([m.sig.ort, m.sig.datum].filter(Boolean).join(", "), L, 253);
-      var f = Math.min(feld / m.sig.b, 21 / m.sig.h), bw = m.sig.b * f, bh = m.sig.h * f;
-      doc.addImage(m.sig.bild, "PNG", R - feld, 254.5 - bh, bw, bh, undefined, "FAST");
+      if (m.sig.bild) {
+        var f = Math.min(feld / m.sig.b, 21 / m.sig.h), bw = m.sig.b * f, bh = m.sig.h * f;
+        doc.addImage(m.sig.bild, "PNG", R - feld, 254.5 - bh, bw, bh, undefined, "FAST");
+      }
     }
     return doc;
   }
@@ -779,7 +789,7 @@
   function warte() { return new Promise(function (r) { setTimeout(r, 0); }); }
 
   $("ordner").onclick = async function () {
-    var liste = ausgewaehlt(), ordner;
+    var liste = exportierbar(), ordner, uebersprungen = ausgewaehlt().length - liste.length;
     if (APP) {
       this.disabled = true;
       try {
@@ -787,7 +797,7 @@
           status("Speichere " + (k + 1) + " von " + liste.length + " …"); await warte();
           appSpeichere(liste[k]);
         }
-        status(liste.length + " PDFs unter „Downloads/Schluesselausgabe“ gespeichert" + (mitRaum ? " (Unterordner je Raum)." : "."));
+        status(liste.length + " PDFs unter „Downloads/Schluesselausgabe“ gespeichert" + (mitRaum ? " (Unterordner je Raum)." : ".") + hinweisUebersprungen(uebersprungen));
       } catch (e) { status("Fehler beim Speichern: " + e.message, "warn"); }
       this.disabled = false; return;
     }
@@ -803,13 +813,13 @@
         var w = await h.createWritable();
         await w.write(erstellePdf(liste[i]).output("blob")); await w.close();
       }
-      status(liste.length + " PDFs im Ordner „" + ordner.name + "“ gespeichert" + (mitRaum ? " (in Unterordnern je Raum)." : "."));
+      status(liste.length + " PDFs im Ordner „" + ordner.name + "“ gespeichert" + (mitRaum ? " (in Unterordnern je Raum)." : ".") + hinweisUebersprungen(uebersprungen));
     } catch (e) { status("Fehler beim Speichern: " + e.message, "warn"); }
     this.disabled = false;
   };
 
   $("zip").onclick = async function () {
-    var liste = ausgewaehlt(), zip = new JSZip();
+    var liste = exportierbar(), zip = new JSZip(), uebersprungen = ausgewaehlt().length - liste.length;
     this.disabled = true;
     for (var i = 0; i < liste.length; i++) {
       status("Erstelle PDF " + (i + 1) + " von " + liste.length + " …");
@@ -819,7 +829,7 @@
     var blob = await zip.generateAsync({ type: "blob" });
     var datum = new Date().toISOString().slice(0, 10);
     herunterladen(blob, "Schluesselausgabe_" + datum + ".zip");
-    status(liste.length + " PDFs als ZIP heruntergeladen (im Download-Ordner). Zum Entpacken rechte Maustaste → „Alle extrahieren“.");
+    status(liste.length + " PDFs als ZIP heruntergeladen (im Download-Ordner). Zum Entpacken rechte Maustaste → „Alle extrahieren“." + hinweisUebersprungen(uebersprungen));
     this.disabled = false;
   };
 
@@ -839,7 +849,7 @@
       (mitRaum ? '<div class="feld"><b>Raum:</b><span>' + esc(m.raum || "\u00a0") + "</span></div>" : "") + "</div>" +
       '<div class="unterschrift"><div>' +
       (m.sig && !ohneSig ? '<span class="ortdatum">' + esc([m.sig.ort, m.sig.datum].filter(Boolean).join(", ")) + "</span>" : "") +
-      "Ort, Datum</div><div>" + (m.sig && !ohneSig ? '<img class="sig" src="' + m.sig.bild + '" alt="">' : "") +
+      "Ort, Datum</div><div>" + (m.sig && m.sig.bild && !ohneSig ? '<img class="sig" src="' + m.sig.bild + '" alt="">' : "") +
       "Unterschrift " + esc(m.name) + "</div></div>" +
       "</div>";
   }
@@ -1049,6 +1059,7 @@
     return raeumeBereiche.length ? "fremd" : "frei";
   }
   function raumBox(r, rand) {
+    if (!PLAN || !r) return null;
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     r.verf.concat(r.gesperrt).forEach(function (n) {
       var z = PLAN.zellen[n]; if (!z) return;
@@ -1591,6 +1602,111 @@
     $("sigOrdner").textContent = sigOrdner ? "Speicherort ändern" : "Speicherort festlegen";
   }
   zeigeSigOrdner();
+
+  // ---------- Abgleich mit bereits unterschriebenen PDFs (z. B. von einem Kollegen) ----------
+  async function sammlePdfs(handle, pfad, liste) {
+    for await (var eintrag of handle.values()) {
+      if (eintrag.kind === "directory") await sammlePdfs(eintrag, pfad + eintrag.name + "/", liste);
+      else if (/\.pdf$/i.test(eintrag.name)) liste.push({ pfad: pfad + eintrag.name, holen: eintrag.getFile.bind(eintrag) });
+    }
+  }
+  // Liest aus einer von diesem Programm erzeugten PDF: Name, Spind, Raum und – falls unterschrieben – Ort, Datum
+  async function lesePdfAngaben(buf) {
+    var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    try {
+      var tc = await (await pdf.getPage(1)).getTextContent();
+      var it = tc.items.filter(function (i) { return i.str && i.str.trim(); })
+        .map(function (i) { return { s: i.str.trim(), x: i.transform[4], y: i.transform[5] }; });
+      var wert = function (label) {
+        var l = it.find(function (i) { return i.s === label; }); if (!l) return null;
+        var c = it.filter(function (i) { return i !== l && Math.abs(i.y - l.y) < 4 && i.x > l.x; }).sort(function (a, b) { return a.x - b.x; })[0];
+        return c ? c.s : "";
+      };
+      var od = null;
+      it.some(function (i) { od = /^(.*?),\s*(\d{2}\.\d{2}\.\d{4})$/.exec(i.s); return !!od; });
+      var name = wert("Mitarbeiter/in:");
+      return { unser: name !== null, name: name || "", spind: wert("Spindnummer:") || "", raum: wert("Raum:") || "",
+        ort: od ? od[1] : "", datum: od ? od[2] : "", unterschrieben: !!od };
+    } finally { pdf.destroy(); }
+  }
+  // „Nachname_Vorname_Spind_12.pdf“ + „Vorname Nachname“ → Vor- und Nachname sauber trennen
+  function teileName(name, dateiname) {
+    var teil = dateiname.replace(/\.pdf$/i, "").split("_Spind_")[0], w = name.split(/\s+/).filter(Boolean);
+    for (var k = 1; k < w.length; k++) {
+      var vor = w.slice(0, k).join(" "), nach = w.slice(k).join(" ");
+      if ([sicher(nach), sicher(vor)].filter(Boolean).join("_") === teil) return { vor: vor, nach: nach };
+    }
+    return { vor: w.slice(0, -1).join(" "), nach: w[w.length - 1] || "" };
+  }
+  async function abgleichen(dateien) {
+    if (!dateien.length) { status("Im gewählten Ordner wurden keine PDFs gefunden.", "warn"); return; }
+    $("abgleich").disabled = true;
+    var gefunden = [], vordrucke = 0, fremd = 0, defekt = 0;
+    for (var i = 0; i < dateien.length; i++) {
+      if (i % 5 === 0) { status("Abgleich: PDF " + (i + 1) + " von " + dateien.length + " wird gelesen …"); await warte(); }
+      try {
+        var a = await lesePdfAngaben(await (await dateien[i].holen()).arrayBuffer());
+        if (!a.unser) { fremd++; continue; }
+        if (!a.unterschrieben) { vordrucke++; continue; }
+        a.pfad = dateien[i].pfad; a.datei = dateien[i].pfad.split("/").pop();
+        gefunden.push(a);
+      } catch (e) { defekt++; }
+    }
+    // 1. Neue Mitarbeiter (nicht in Liste) ergänzen, 2. Unterschriften übernehmen
+    var neu = 0, uebernommen = 0, schonErledigt = 0, abweichungen = [], zuSetzen = [];
+    gefunden.forEach(function (a) {
+      var nv = teileName(a.name, a.datei), key = (nv.nach + "|" + nv.vor).toLowerCase().replace(/\s+/g, " ").trim();
+      var m = mitarbeiter.find(function (x) { return nameSchluessel(x) === key; });
+      if (m) {
+        if (a.spind && m.spind && String(m.spind).trim() !== a.spind) { abweichungen.push(m.name + ": Liste Spind " + m.spind + ", PDF Spind " + a.spind); return; }
+        if (m.sig) { schonErledigt++; return; }
+        zuSetzen.push({ key: key, a: a });
+      } else {
+        var belegtVon = a.spind && mitarbeiter.find(function (x) { return String(x.spind).trim() === a.spind; });
+        if (belegtVon) { abweichungen.push("Spind " + a.spind + ": PDF für " + a.name + ", Liste: " + belegtVon.name); return; }
+        var r = raumInfo(a.raum);
+        manuelle.push({ id: "h" + Date.now() + Math.random().toString(36).slice(2, 6), vor: nv.vor, nach: nv.nach, geschlecht: r ? r.g : "",
+          raum: a.raum, spind: a.spind, zeit: new Date().toISOString(), quelle: "PDF-Abgleich" });
+        neu++; zuSetzen.push({ key: key, a: a });
+      }
+    });
+    if (neu) { await dbSet("manuell", manuelle); await gesamtliste(); }
+    for (var j = 0; j < zuSetzen.length; j++) {
+      var z = zuSetzen[j], m2 = mitarbeiter.find(function (x) { return nameSchluessel(x) === z.key; });
+      if (!m2 || m2.sig) continue;
+      m2.sig = { bild: null, b: 0, h: 0, ort: z.a.ort, datum: z.a.datum, zeit: new Date().toISOString(),
+        gespeichert: "aus PDF übernommen", ausPdf: true, pfad: z.a.pfad };
+      await dbSet(sigSchluessel(m2), m2.sig); uebernommen++;
+    }
+    zeigeListe(); zeichneVorschau();
+    $("abgleich").disabled = false;
+    status("Abgleich fertig: " + dateien.length + " PDFs gelesen · " + uebernommen + " als erledigt übernommen" +
+      (neu ? " (davon " + neu + " neue Mitarbeiter ergänzt)" : "") + " · " + schonErledigt + " waren schon erledigt · " +
+      vordrucke + " ohne Unterschrift" + (fremd ? " · " + fremd + " fremde PDFs" : "") + (defekt ? " · " + defekt + " nicht lesbar" : "") +
+      (abweichungen.length ? " · Abweichungen (nicht übernommen): " + abweichungen.join("; ") : "") + ".", abweichungen.length ? "warn" : "ok");
+  }
+  $("abgleich").onclick = async function () {
+    if (!mitarbeiter.length) { status("Bitte zuerst die Mitarbeiterliste laden, dann abgleichen.", "warn"); return; }
+    var ordner = null;
+    if (sigOrdner) {
+      try { if ((await sigOrdner.queryPermission({ mode: "read" })) === "granted" || (await sigOrdner.requestPermission({ mode: "read" })) === "granted") ordner = sigOrdner; } catch (e) {}
+    }
+    if (!ordner && ordnerMoeglich) {
+      try { ordner = await window.showDirectoryPicker({ mode: "read" }); } catch (e) { return; }
+    }
+    if (ordner) {
+      var liste = []; status("PDFs im Ordner „" + ordner.name + "“ werden gesucht …");
+      try { await sammlePdfs(ordner, "", liste); } catch (e) { status("Ordner konnte nicht gelesen werden: " + e.message, "warn"); return; }
+      return abgleichen(liste);
+    }
+    $("abgleichDateien").click();   // Browser ohne Ordner-Zugriff: Ordner bzw. Dateien auswählen
+  };
+  $("abgleichDateien").onchange = function () {
+    var liste = Array.prototype.filter.call(this.files, function (f) { return /\.pdf$/i.test(f.name); }).map(function (f) {
+      return { pfad: f.webkitRelativePath || f.name, holen: function () { return Promise.resolve(f); } };
+    });
+    this.value = ""; abgleichen(liste);
+  };
   $("sigOrdner").onclick = async function () {
     try { sigOrdner = await window.showDirectoryPicker({ mode: "readwrite" }); }
     catch (e) { return; }
@@ -1618,7 +1734,7 @@
   };
 
   $("drucken").onclick = function () {
-    $("druck").innerHTML = ausgewaehlt().map(seite).join("");
+    $("druck").innerHTML = exportierbar().map(function (m) { return seite(m); }).join("");
     window.print();
   };
 })();
