@@ -160,7 +160,7 @@
     <h2><span class="num">1</span> Mitarbeiterliste laden</h2>
     <div class="drop" id="drop">
       Excel-Datei hierher ziehen oder <strong>klicken zum Auswählen</strong><br>
-      <span class="hint">Benötigte Spalten: „Name“ (oder „Vorname“ und „Nachname“) und „Spindnummer“ – optional „Raum“ (dann ein Ordner je Raum).<br>Räume-Liste (Raum, Spindnummer, Geschlecht, Zur Verfügung, Gesperrt) als eigenes Blatt oder über „Räume-Liste laden“.</span>
+      <span class="hint">Benötigte Spalten: „Name“ (oder „Vorname“ und „Nachname“) und „Spindnummer“ – optional „Raum“ (dann ein Ordner je Raum).<br>Räume-Liste (Raum, Spindnummer, Geschlecht, Zur Verfügung, Gesperrt) als eigenes Blatt oder über „Räume-Liste laden“.<br>Spindplan: Grundriss als PDF (aus CAD, nicht eingescannt) über „Spindplan (PDF) laden“.</span>
     </div>
     <input type="file" id="datei" accept=".xlsx,.xlsm,.xls,.csv,.ods" hidden>
     <div id="blattWahl" hidden>
@@ -173,6 +173,11 @@
       <button class="sec" id="raeumeLaden" type="button">Räume-Liste laden</button>
     </div>
     <input type="file" id="raeumeDatei" accept=".xlsx,.xlsm,.xls,.csv,.ods" hidden>
+    <div class="raeume-zeile">
+      <span id="planDateiInfo">Kein Spindplan geladen.</span>
+      <button class="sec" id="planLaden" type="button">Spindplan (PDF) laden</button>
+    </div>
+    <input type="file" id="planDatei" accept=".pdf,application/pdf" hidden>
     <div id="fehler"></div>
   </div>
 
@@ -289,7 +294,8 @@
 <script>/*__XLSX__*/</script>
 <script>/*__JSPDF__*/</script>
 <script>/*__JSZIP__*/</script>
-<script>var SPINDPLAN = /*__SPINDPLAN__*/null;</script>
+<script>/*__PDFJS_WORKER__*/</script>
+<script>/*__PDFJS__*/</script>
 <script>var LOGO = "data:image/png;base64,/*__LOGO__*/", LOGO_SEITENVERHAELTNIS = /*__LOGO_RATIO__*/;</script>
 <script>var SCHRIFT_NORMAL = "/*__FONT_REGULAR__*/", SCHRIFT_FETT = "/*__FONT_BOLD__*/";</script>
 <script>
@@ -1006,9 +1012,19 @@
   $("neuUnterschreiben").onclick = function () { neuSpeichern(true); };
 
   // ---------- Spindplan (Grundriss mit Markierungen) ----------
-  var PLAN = window.SPINDPLAN || null;
+  var PLAN = null;
   var planVB = null, planWahl = null;
-  if (PLAN) { $("planKarte").hidden = false; planVB = { x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h }; }
+  function setzePlan(p) {
+    PLAN = p; planWahl = null;
+    planVB = { x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h };
+    $("planKarte").hidden = false;
+    $("planDateiInfo").innerHTML = "Spindplan: <b>" + Object.keys(PLAN.zellen).length + "</b> Spinde erkannt" + (PLAN.quelle ? " – aus " + esc(PLAN.quelle) : "");
+    $("planLaden").textContent = "Spindplan ändern";
+    fuellePlanRaeume();
+    requestAnimationFrame(function () { planVB = passend(planVB); planAktualisieren(); });
+    if (mitarbeiter.length) zeigeListe();
+  }
+  dbGet("plan").then(function (p) { if (p && p.zellen && !PLAN) setzePlan(p); });
 
   function raumVonSpind(n) {
     return raeumeBereiche.find(function (r) { return r.verf.indexOf(n) >= 0 || r.gesperrt.indexOf(n) >= 0; }) || null;
@@ -1055,7 +1071,8 @@
     $("planRahmen").innerHTML = svgPlan(planVB, { wahl: planWahl });
   }
   function setzeVB(vb) {
-    var minW = 120, maxW = PLAN.w * 1.1;
+    // so weit herauszoomen erlauben, dass der ganze Plan in den Rahmen passt (auch bei breiten/hohen Rahmen)
+    var minW = 120, maxW = Math.max(PLAN.w, PLAN.h * vb.w / vb.h) * 1.1;
     if (vb.w < minW) { vb.x += (vb.w - minW) / 2; vb.y += (vb.h - minW * vb.h / vb.w) / 2; vb.h = minW * vb.h / vb.w; vb.w = minW; }
     if (vb.w > maxW) { vb.x += (vb.w - maxW) / 2; vb.y += (vb.h - maxW * vb.h / vb.w) / 2; vb.h = maxW * vb.h / vb.w; vb.w = maxW; }
     planVB = vb;
@@ -1070,6 +1087,7 @@
     var nw = vb.h * ar; return { x: vb.x - (nw - vb.w) / 2, y: vb.y, w: nw, h: vb.h };
   }
   function zoomUm(f, px, py) {
+    if (!PLAN) return;
     var vb = passend(planVB), rr = $("planRahmen").getBoundingClientRect();
     var cx = vb.x + (px == null ? 0.5 : px / rr.width) * vb.w, cy = vb.y + (py == null ? 0.5 : py / rr.height) * vb.h;
     setzeVB({ x: cx - (cx - vb.x) / f, y: cy - (cy - vb.y) / f, w: vb.w / f, h: vb.h / f });
@@ -1082,7 +1100,7 @@
     }).join("");
     sel.value = alt;
   }
-  if (PLAN) {
+  {
     $("planPlus").onclick = function () { zoomUm(1.5); };
     $("planMinus").onclick = function () { zoomUm(1 / 1.5); };
     $("planGanz").onclick = function () { $("planRaum").value = ""; setzeVB(passend({ x: PLAN.x, y: PLAN.y, w: PLAN.w, h: PLAN.h })); };
@@ -1094,6 +1112,7 @@
     var zeiger = {}, start = null, bewegt = 0;
     var rahmen = $("planRahmen");
     rahmen.addEventListener("pointerdown", function (e) {
+      if (!PLAN) return;
       rahmen.setPointerCapture(e.pointerId);
       zeiger[e.pointerId] = { x: e.clientX, y: e.clientY };
       if (Object.keys(zeiger).length === 1) { bewegt = 0; start = { x: e.clientX, y: e.clientY, ziel: e.target }; }
@@ -1123,12 +1142,114 @@
     rahmen.addEventListener("pointerup", ende);
     rahmen.addEventListener("pointercancel", ende);
     rahmen.addEventListener("wheel", function (e) {
+      if (!PLAN) return;
       e.preventDefault(); var rr = rahmen.getBoundingClientRect();
       zoomUm(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rr.left, e.clientY - rr.top);
     }, { passive: false });
-    window.addEventListener("resize", function () { setzeVB(passend(planVB)); });
-    requestAnimationFrame(function () { planVB = passend(planVB); planAktualisieren(); });
+    window.addEventListener("resize", function () { if (PLAN) setzeVB(passend(planVB)); });
   }
+
+  // ---------- Spindplan aus PDF einlesen (pdf.js, läuft komplett auf dem Gerät) ----------
+  // Spindnummern = reine Zahlen in der häufigsten Schriftgröße, die eine Nachbarnummer (n±1) haben.
+  // Jedes Spind-Kästchen hat seine Nummer oben links; Ausrichtung aus der Lage von n±1.
+  async function lesePlanPdf(datei) {
+    var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await datei.arrayBuffer()), isEvalSupported: false }).promise;
+    var seite = await pdf.getPage(1), vp = seite.getViewport({ scale: 1 });
+    var inhalt = await seite.getTextContent(), woerter = [];
+    inhalt.items.forEach(function (it) {
+      if (!it.str || !it.str.trim()) return;
+      var t = it.transform, len = Math.hypot(t[0], t[1]) || 1, gr = Math.hypot(t[2], t[3]);
+      var dx = t[0] / len, dy = t[1] / len, off = 0, n = it.str.length;
+      it.str.split(/(\s+)/).forEach(function (tk) {
+        if (tk.trim()) {
+          var a = vp.convertToViewportPoint(t[4] + dx * it.width * off / n, t[5] + dy * it.width * off / n);
+          var b = vp.convertToViewportPoint(t[4] + dx * it.width * (off + tk.length) / n, t[5] + dy * it.width * (off + tk.length) / n);
+          woerter.push({ s: tk, x: Math.min(a[0], b[0]), x2: Math.max(a[0], b[0]), y: a[1], gr: gr, waag: Math.abs(a[1] - b[1]) < 1 });
+        }
+        off += tk.length;
+      });
+    });
+    var zahlen = woerter.filter(function (w) { return w.waag && /^\d{1,3}$/.test(w.s); });
+    if (!zahlen.length) throw new Error("In der PDF wurden keine Spindnummern als Text gefunden (eingescannter Plan?).");
+    var groessen = {}; zahlen.forEach(function (w) { var k = w.gr.toFixed(1); groessen[k] = (groessen[k] || 0) + 1; });
+    var gr = +Object.keys(groessen).sort(function (a, b) { return groessen[b] - groessen[a]; })[0];
+    // Zahlen in Spind-Schriftgröße, die nicht zu einem Raumnamen gehören („Umkleide 40 P“)
+    var kand = zahlen.filter(function (w) {
+      if (Math.abs(w.gr - gr) > gr * 0.05) return false;
+      return !woerter.some(function (v) {
+        return v !== w && !/^\d{1,3}$/.test(v.s) && Math.abs(v.y - w.y) < 1.5 && ((v.x - w.x2 >= 0 && v.x - w.x2 < 12) || (w.x - v.x2 >= 0 && w.x - v.x2 < 12));
+      });
+    });
+    var proNr = {};
+    kand.forEach(function (w) { (proNr[w.s] = proNr[w.s] || []).push(w); });
+    function nachbar(w, n) {
+      return [n - 1, n + 1].some(function (m) { return (proNr[m] || []).some(function (v) { return Math.hypot(v.x - w.x, v.y - w.y) < 40; }); });
+    }
+    var pos = {};
+    Object.keys(proNr).forEach(function (k) {
+      var n = +k, w = proNr[k].find(function (x) { return nachbar(x, n); });
+      if (w) pos[n] = w;
+    });
+    var nummern = Object.keys(pos).map(Number);
+    if (nummern.length < 4) throw new Error("Es wurden zu wenige Spindnummern erkannt (" + nummern.length + ").");
+    var TIEFE = gr * 2.78, zellen = {}, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    nummern.forEach(function (n) {
+      var w = pos[n], best = null;
+      [n - 1, n + 1].forEach(function (m) {
+        if (!pos[m]) return;
+        var ddx = pos[m].x - w.x, ddy = pos[m].y - w.y, d = Math.hypot(ddx, ddy);
+        if (d < 35 && (!best || d < best.d)) best = { d: d, dx: ddx, dy: ddy };
+      });
+      var cw = 22.5, ch = 22.5;
+      if (best && Math.abs(best.dx) > Math.abs(best.dy)) { cw = Math.abs(best.dx); ch = TIEFE; }
+      else if (best) { cw = TIEFE; ch = Math.abs(best.dy); }
+      var z = [+(w.x - 2).toFixed(1), +(w.y - gr * 1.02).toFixed(1), +cw.toFixed(1), +ch.toFixed(1)];
+      zellen[n] = z;
+      x0 = Math.min(x0, z[0]); y0 = Math.min(y0, z[1]); x1 = Math.max(x1, z[0] + z[2]); y1 = Math.max(y1, z[1] + z[3]);
+    });
+    // Ausschnitt: alle Spinde + Rand, damit der Plankopf (Namen/Kontaktdaten) möglichst draußen bleibt
+    var rand = 40;
+    var cx = Math.max(0, x0 - rand), cy = Math.max(0, y0 - rand);
+    var cw2 = Math.min(vp.width, x1 + rand) - cx, ch2 = Math.min(vp.height, y1 + rand) - cy;
+    var skala = Math.min(1.8, Math.sqrt(11e6 / (cw2 * ch2)));
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(cw2 * skala); canvas.height = Math.round(ch2 * skala);
+    var c2 = canvas.getContext("2d");
+    c2.fillStyle = "#fff"; c2.fillRect(0, 0, canvas.width, canvas.height);
+    await seite.render({ canvasContext: c2, viewport: seite.getViewport({ scale: skala }), transform: [1, 0, 0, 1, -cx * skala, -cy * skala] }).promise;
+    // grau und aufhellen, damit die farbigen Markierungen hervorstechen
+    var bild = c2.getImageData(0, 0, canvas.width, canvas.height), d = bild.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      g = 255 - (255 - g) * 0.75; d[i] = d[i + 1] = d[i + 2] = g;
+    }
+    c2.putImageData(bild, 0, 0);
+    var url = canvas.toDataURL("image/webp", 0.85);
+    if (url.indexOf("data:image/webp") !== 0) url = canvas.toDataURL("image/png");
+    canvas.width = canvas.height = 0;
+    return { x: cx, y: cy, w: cw2, h: ch2, zellen: zellen, bild: url, quelle: datei.name };
+  }
+  $("planLaden").onclick = function () { $("planDatei").click(); };
+  $("planDatei").onchange = async function () {
+    var f = this.files[0]; this.value = ""; if (!f) return;
+    fehler(""); $("planDateiInfo").textContent = "Spindplan wird eingelesen … (kann einige Sekunden dauern)";
+    await warte(); await warte();
+    try {
+      var p = await lesePlanPdf(f);
+      await dbSet("plan", p);
+      setzePlan(p);
+      var n = Object.keys(p.zellen).map(Number);
+      var nichtImPlan = raeumeBereiche.length ? raeumeBereiche.reduce(function (a, r) {
+        return a.concat(r.verf.concat(r.gesperrt).filter(function (k) { return !p.zellen[k]; }));
+      }, []) : [];
+      status("Spindplan eingelesen: " + n.length + " Spinde (Nr. " + Math.min.apply(null, n) + "–" + Math.max.apply(null, n) + ")." +
+        (nichtImPlan.length ? " Achtung: " + nichtImPlan.length + " Spinde aus der Räume-Liste fehlen im Plan (z. B. " + nichtImPlan.slice(0, 5).join(", ") + ")." : ""),
+        nichtImPlan.length ? "warn" : "ok");
+    } catch (e) {
+      $("planDateiInfo").textContent = PLAN ? "Spindplan: " + Object.keys(PLAN.zellen).length + " Spinde erkannt" : "Kein Spindplan geladen.";
+      fehler("Der Spindplan konnte nicht eingelesen werden: " + e.message);
+    }
+  };
 
   function zeigeSpindInfo(n) {
     planWahl = n; planAktualisieren();

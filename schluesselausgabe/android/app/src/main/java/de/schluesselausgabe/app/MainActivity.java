@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
                         "application/vnd.ms-excel.sheet.macroEnabled.12",
                         "application/vnd.oasis.opendocument.spreadsheet",
                         "text/csv", "text/comma-separated-values", "text/plain",
+                        "application/pdf",          // Spindplan
                         "application/octet-stream"});
                 try {
                     startActivityForResult(i, DATEI_WAHL);
