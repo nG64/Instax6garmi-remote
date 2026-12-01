@@ -923,10 +923,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Excel-Liste + von Hand ergänzte Mitarbeiter zusammenführen
   var excelListe = [], excelMitRaum = false, manuelle = [];
   function nameSchluessel(m) { return (m.nach + "|" + m.vor).toLowerCase().replace(/\s+/g, " ").trim(); }
+  // Eine Person kann mehrere Spinde haben (mehrere Zeilen) – eindeutig ist erst Name + Spind
+  function zeilenSchluessel(m) { return nameSchluessel(m) + "|" + String(m.spind || "").trim().toLowerCase(); }
+  function spindeVon(m) { var k = nameSchluessel(m); return mitarbeiter.filter(function (x) { return nameSchluessel(x) === k; }); }
   function gesamtliste() {
     var inExcel = {};
-    excelListe.forEach(function (m) { inExcel[nameSchluessel(m)] = 1; });
-    var hand = manuelle.filter(function (h) { return !inExcel[nameSchluessel(h)]; }).map(function (h) {
+    excelListe.forEach(function (m) { inExcel[zeilenSchluessel(m)] = 1; });
+    var hand = manuelle.filter(function (h) { return !inExcel[zeilenSchluessel(h)]; }).map(function (h) {
       return { name: [h.vor, h.nach].filter(Boolean).join(" "), vor: h.vor, nach: h.nach, spind: h.spind || "", raum: h.raum || "", geschlecht: h.geschlecht || "", an: true, manuell: true, id: h.id };
     });
     mitarbeiter = excelListe.map(function (m) { var k = Object.assign({}, m); k.an = true; return k; }).concat(hand);
@@ -1077,12 +1080,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     $("sucheBereich").hidden = !mitarbeiter.length;
     if (!mitarbeiter.length) { $("liste").innerHTML = '<p class="hint">Noch keine Liste geladen.</p>'; aktualisiereKnoepfe(); return; }
     var anzHand = mitarbeiter.filter(function (m) { return m.manuell; }).length;
+    var anzahlSpinde = {}; mitarbeiter.forEach(function (m) { var k = nameSchluessel(m); anzahlSpinde[k] = (anzahlSpinde[k] || 0) + 1; });
     var falscherBereich = mitarbeiter.filter(function (m) { return raumProblem(m); });
     var unterschrieben = mitarbeiter.filter(function (m) { return m.sig; }).length;
     var ohneSpind = mitarbeiter.filter(function (m) { return !m.spind; }).length;
     var raeume = {}; mitarbeiter.forEach(function (m) { if (m.raum) raeume[m.ordner] = 1; });
     var anzRaeume = mitRaum ? Object.keys(raeume).length : 0;
-    var html = '<div class="actions"><span><b>' + mitarbeiter.length + "</b> Mitarbeiter gefunden" + (anzRaeume ? " in <b>" + anzRaeume + "</b> " + (anzRaeume === 1 ? "Raum" : "Räumen") : "") + ", davon <b>" + unterschrieben + "</b> erledigt, <b>" + (mitarbeiter.length - unterschrieben) + "</b> offen" + (anzHand ? " (" + anzHand + " von Hand ergänzt)" : "") + ".</span>" +
+    var html = '<div class="actions"><span><b>' + mitarbeiter.length + "</b> " + (Object.keys(anzahlSpinde).length < mitarbeiter.length ? "Spind-Einträge (" + Object.keys(anzahlSpinde).length + " Mitarbeiter)" : "Mitarbeiter") + " gefunden" + (anzRaeume ? " in <b>" + anzRaeume + "</b> " + (anzRaeume === 1 ? "Raum" : "Räumen") : "") + ", davon <b>" + unterschrieben + "</b> erledigt, <b>" + (mitarbeiter.length - unterschrieben) + "</b> offen" + (anzHand ? " (" + anzHand + " von Hand ergänzt)" : "") + ".</span>" +
       '<button class="sec" type="button" id="alle">Alle auswählen</button><button class="sec" type="button" id="keine">Keine</button></div>' +
       (ohneSpind ? '<div class="warn">' + ohneSpind + " Mitarbeiter ohne Spindnummer. Dort bleibt die Nummer zum Ausfüllen frei.</div>" : "") +
       (falscherBereich.length ? '<div class="warn">Passt nicht zur Räume-Liste: ' +
@@ -1090,7 +1094,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       '<div class="list-wrap"><table><thead><tr><th class="x" title="Auswahl für die Sammel-Knöpfe unten (Ordner/ZIP/Drucken)">Auswahl</th><th>Nachname, Vorname</th><th>Spind</th>' + (mitRaum ? "<th>Raum</th>" : "") + '<th>Ordner / Dateiname</th><th>Status</th><th></th></tr></thead><tbody>';
     mitarbeiter.forEach(function (m, i) {
       html += '<tr' + (m.sig ? ' class="erledigt"' : "") + '><td class="x"><input type="checkbox" data-i="' + i + '"' + (m.an ? " checked" : "") + "></td><td>" +
-        esc([m.nach, m.vor].filter(Boolean).join(", ")) + (m.manuell ? '<span class="tag-hand">von Hand</span>' : "") + "</td><td>" + (m.spind ? (PLAN && PLAN.zellen[reineNummer(m.spind)] ? '<button class="linkbtn" type="button" data-plan="' + reineNummer(m.spind) + '" title="Im Spindplan zeigen">' + esc(m.spind) + "</button>" : esc(m.spind)) : '<span class="hint">–</span>') + "</td>" +
+        esc([m.nach, m.vor].filter(Boolean).join(", ")) + (m.manuell ? '<span class="tag-hand">von Hand</span>' : "") +
+        (anzahlSpinde[nameSchluessel(m)] > 1 ? '<span class="tag-hand" title="Diese Person hat mehrere Spinde – für jeden einzeln unterschreiben">' + anzahlSpinde[nameSchluessel(m)] + " Spinde</span>" : "") +
+        "</td><td>" + (m.spind ? (PLAN && PLAN.zellen[reineNummer(m.spind)] ? '<button class="linkbtn" type="button" data-plan="' + reineNummer(m.spind) + '" title="Im Spindplan zeigen">' + esc(m.spind) + "</button>" : esc(m.spind)) : '<span class="hint">–</span>') + "</td>" +
         (mitRaum ? "<td>" + (m.raum ? esc(m.raum) : '<span class="hint">–</span>') + "</td>" : "") + '<td class="datei">' +
         (m.ordner ? "<b>" + esc(m.ordner) + "</b>/" : "") + esc(m.datei) + "</td><td>" +
         (m.sig ? '<span class="badge-ok"><i>✔</i>Erledigt</span><div class="sig-info">' + esc(m.sig.datum) +
@@ -1464,8 +1470,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     var vor = $("neuVor").value.trim(), nach = $("neuNach").value.trim(), g = gewaehltesG();
     var raum = gewaehlterRaum(), spind = $("neuSpind").value.trim(), n = reineNummer(spind);
     if (!vor || !nach) { neuFehler("Bitte Vor- und Nachname eintragen."); return; }
-    var dopp = mitarbeiter.find(function (m) { return nameSchluessel(m) === (nach + "|" + vor).toLowerCase().replace(/\s+/g, " "); });
-    if (dopp) { neuFehler(dopp.name + " steht bereits in der Liste" + (dopp.spind ? " (Spind " + dopp.spind + ")" : "") + "."); return; }
+    var nk = (nach + "|" + vor).toLowerCase().replace(/\s+/g, " ").trim();
+    var dopp = mitarbeiter.find(function (m) { return nameSchluessel(m) === nk && String(m.spind || "").trim().toLowerCase() === spind.toLowerCase(); });
+    if (dopp) { neuFehler(dopp.name + " steht mit " + (dopp.spind ? "Spind " + dopp.spind : "diesem Eintrag") + " bereits in der Liste."); return; }
     if (!g) { neuFehler("Bitte Männlich oder Weiblich auswählen."); return; }
 
     if (raeumeBereiche.length) {
@@ -2023,7 +2030,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   function oeffneUnterschrift(m) {
     aktuell = m;
-    $("ovTitel").textContent = "Unterschrift: " + m.name + (m.spind ? " – Spind " + m.spind : "") + (m.raum ? " – Raum " + m.raum : "");
+    var alle = spindeVon(m), nr = alle.indexOf(m) + 1;
+    $("ovTitel").textContent = "Unterschrift: " + m.name + (m.spind ? " – Spind " + m.spind : "") + (m.raum ? " – Raum " + m.raum : "") +
+      (alle.length > 1 ? " (" + nr + ". von " + alle.length + " Spinden)" : "");
     $("ovDoc").innerHTML = seite(m, true);
     $("overlay").hidden = false;
     document.body.style.overflow = "hidden";
@@ -2056,8 +2065,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     else { herunterladen(erstellePdf(m).output("blob"), m.datei); m.sig.gespeichert = "PDF heruntergeladen"; ort = "Download-Ordner/" + m.datei; }
     await dbSet(sigSchluessel(m), m.sig);
     zeigeListe(); zeichneVorschau();
-    status("✔ " + m.name + " ist erledigt. PDF: " + ort);
+    status("✔ " + m.name + (m.spind ? " (Spind " + m.spind + ")" : "") + " ist erledigt. PDF: " + ort);
     $("suche").value = ""; wendeFilterAn(); $("suche").focus();
+    var naechster = spindeVon(m).find(function (x) { return !x.sig; });
+    if (naechster && confirm(m.name + " hat noch einen weiteren Spind ohne Unterschrift: Spind " + (naechster.spind || "–") +
+        (naechster.raum ? " in Raum " + naechster.raum : "") + ".\n\nJetzt unterschreiben?")) oeffneUnterschrift(naechster);
   };
 
   // Optional: jede unterschriebene PDF sofort in einen festen Ordner schreiben (Edge/Chrome)
@@ -2127,26 +2139,30 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       } catch (e) { defekt++; }
     }
     // 1. Neue Mitarbeiter (nicht in Liste) ergänzen, 2. Unterschriften übernehmen
-    var neu = 0, uebernommen = 0, schonErledigt = 0, abweichungen = [], zuSetzen = [];
+    var neu = 0, uebernommen = 0, schonErledigt = 0, abweichungen = [], zuSetzen = [], weitere = [];
     gefunden.forEach(function (a) {
       var nv = teileName(a.name, a.datei), key = (nv.nach + "|" + nv.vor).toLowerCase().replace(/\s+/g, " ").trim();
-      var m = mitarbeiter.find(function (x) { return nameSchluessel(x) === key; });
+      var zeilen = mitarbeiter.filter(function (x) { return nameSchluessel(x) === key; });
+      // passende Zeile: gleicher Spind; hat die Person nur eine Zeile ohne Spind, zählt diese
+      var m = zeilen.find(function (x) { return String(x.spind || "").trim() === a.spind; }) ||
+        (zeilen.length === 1 && !String(zeilen[0].spind || "").trim() ? zeilen[0] : null);
       if (m) {
-        if (a.spind && m.spind && String(m.spind).trim() !== a.spind) { abweichungen.push(m.name + ": Liste Spind " + m.spind + ", PDF Spind " + a.spind); return; }
         if (m.sig) { schonErledigt++; return; }
-        zuSetzen.push({ key: key, a: a });
+        zuSetzen.push({ key: key, spind: String(m.spind || "").trim(), a: a });
       } else {
         var belegtVon = a.spind && mitarbeiter.find(function (x) { return String(x.spind).trim() === a.spind; });
         if (belegtVon) { abweichungen.push("Spind " + a.spind + ": PDF für " + a.name + ", Liste: " + belegtVon.name); return; }
+        // Person bekannt, Spind noch nicht: von einem Kollegen als weiterer Spind angelegt
+        if (zeilen.length) weitere.push(a.name + " (Spind " + a.spind + ")");
         var r = raumInfo(a.raum);
         manuelle.push({ id: "h" + Date.now() + Math.random().toString(36).slice(2, 6), vor: nv.vor, nach: nv.nach, geschlecht: r ? r.g : "",
           raum: a.raum, spind: a.spind, zeit: new Date().toISOString(), quelle: "PDF-Abgleich" });
-        neu++; zuSetzen.push({ key: key, a: a });
+        neu++; zuSetzen.push({ key: key, spind: a.spind, a: a });
       }
     });
     if (neu) { await dbSet("manuell", manuelle); await gesamtliste(); }
     for (var j = 0; j < zuSetzen.length; j++) {
-      var z = zuSetzen[j], m2 = mitarbeiter.find(function (x) { return nameSchluessel(x) === z.key; });
+      var z = zuSetzen[j], m2 = mitarbeiter.find(function (x) { return nameSchluessel(x) === z.key && String(x.spind || "").trim() === z.spind; });
       if (!m2 || m2.sig) continue;
       m2.sig = { bild: null, b: 0, h: 0, ort: z.a.ort, datum: z.a.datum, zeit: new Date().toISOString(),
         gespeichert: "aus PDF übernommen", ausPdf: true, pfad: z.a.pfad };
@@ -2155,7 +2171,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     zeigeListe(); zeichneVorschau();
     $("abgleich").disabled = false;
     status("Abgleich fertig: " + dateien.length + " PDFs gelesen · " + uebernommen + " als erledigt übernommen" +
-      (neu ? " (davon " + neu + " neue Mitarbeiter ergänzt)" : "") + " · " + schonErledigt + " waren schon erledigt · " +
+      (neu ? " (davon " + neu + " neue Einträge ergänzt" + (weitere.length ? ", darunter weitere Spinde: " + weitere.join(", ") : "") + ")" : "") + " · " + schonErledigt + " waren schon erledigt · " +
       vordrucke + " ohne Unterschrift" + (fremd ? " · " + fremd + " fremde PDFs" : "") + (defekt ? " · " + defekt + " nicht lesbar" : "") +
       (abweichungen.length ? " · Abweichungen (nicht übernommen): " + abweichungen.join("; ") : "") + ".", abweichungen.length ? "warn" : "ok");
   }
