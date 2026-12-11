@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wusel character as launcher icon (16x16 pixel grid) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+    <path android:fillColor="#1B1640" android:pathData="M0,0h16v16h-16z"/>
+    <path android:fillColor="#5FAA46" android:pathData="M0,13h16v3h-16z"/>
+    <path android:fillColor="#9BE15D" android:pathData="M8,1h1v1h-1zM7,2h1v1h-1z"/>
+    <path android:fillColor="#47D6C8" android:pathData="M5,3h6v1h-6zM4,4h8v6h-8zM5,10h6v1h-6z"/>
+    <path android:fillColor="#2A9D92" android:pathData="M4,9h8v1h-8zM5,10h6v1h-6z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M8,5h3v3h-3z"/>
+    <path android:fillColor="#1A1430" android:pathData="M10,6h1v1h-1z"/>
+    <path android:fillColor="#F08A4B" android:pathData="M4,11h3v1h-3zM9,11h3v1h-3z"/>
+</vector>

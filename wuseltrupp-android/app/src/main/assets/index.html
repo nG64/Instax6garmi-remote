@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Wuseltrupp</title>
+<style>
+html,body{margin:0;height:100%;background:#0d0b1a;color:#fff;font-family:system-ui,-apple-system,Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#game{position:fixed;inset:0;display:flex;flex-direction:column}
+#hud{height:34px;display:flex;align-items:center;gap:14px;padding:0 10px;background:#181430;font-size:14px;white-space:nowrap;flex:none}
+#hud .sp{flex:1}
+#hud b{color:#f2b632}
+#mini{height:28px;width:170px;background:#000;border:1px solid #3a3466;border-radius:3px;flex:none}
+#view{flex:1;position:relative;min-height:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+#bar{display:flex;gap:4px;padding:4px;background:#181430;flex:none;overflow-x:auto}
+.b{flex:1 0 auto;min-width:46px;height:54px;border:none;border-radius:8px;background:#2b2550;color:#fff;font-size:21px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 4px;font-family:inherit;line-height:1.1}
+.b small{font-size:11px;opacity:.85;font-weight:600}
+.b.sel{background:#f2b632;color:#221}
+.b:disabled{opacity:.3}
+.b.on{background:#4a7bd0}
+.b.warn{background:#c0392b}
+.rate{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:34px;font-size:12px}
+.rate b{font-size:16px}
+.screen{position:fixed;inset:0;background:rgba(10,8,25,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px;box-sizing:border-box;overflow:auto}
+.hidden{display:none!important}
+h1{margin:0;font-size:42px;color:#f2b632;letter-spacing:2px}
+h2{margin:0;font-size:26px;color:#f2b632}
+p{margin:0;max-width:560px;line-height:1.4;opacity:.9}
+.btn{background:#f2b632;color:#221;border:none;border-radius:10px;font-size:18px;padding:12px 28px;font-weight:700;font-family:inherit}
+.btn.alt{background:#2b2550;color:#fff}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#levels{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:600px;width:100%}
+.lv{background:#2b2550;color:#fff;border:none;border-radius:10px;padding:8px 4px;font-size:13px;font-family:inherit}
+.lv b{display:block;font-size:22px}
+.lv.done{background:#2f6b3a}
+.lv:disabled{opacity:.3}
+.skl{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;font-size:18px}
+.skl span small{font-size:13px;opacity:.8;margin-left:2px}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="hud">
+    <span id="hName">–</span>
+    <span>Raus: <b id="hOut">0</b></span>
+    <span>Drin: <b id="hIn">0</b>/<span id="hNeed">0</span></span>
+    <span>Zeit: <b id="hTime">0:00</b></span>
+    <span class="sp"></span>
+    <canvas id="mini" width="170" height="28"></canvas>
+  </div>
+  <div id="view"><canvas id="cv"></canvas></div>
+  <div id="bar">
+    <button class="b" id="rDown"><span>−</span><small>Tempo</small></button>
+    <div class="rate"><b id="rVal">50</b><span>Rate</span></div>
+    <button class="b" id="rUp"><span>+</span><small>Tempo</small></button>
+    <span id="skillBtns" style="display:contents"></span>
+    <button class="b" id="bPause"><span>⏸</span><small>Pause</small></button>
+    <button class="b" id="bFast"><span>⏩</span><small>Schnell</small></button>
+    <button class="b" id="bNuke"><span>☢️</span><small>Alle</small></button>
+    <button class="b" id="bMenu"><span>☰</span><small>Menü</small></button>
+  </div>
+</div>
+
+<div class="screen" id="sTitle">
+  <h1>WUSELTRUPP</h1>
+  <p>Die Wusel laufen stur geradeaus – egal ob Abgrund, Wasser oder Wand. Gib einzelnen Wuseln Fähigkeiten und führe genug von ihnen sicher nach Hause.</p>
+  <div id="levels"></div>
+  <p style="font-size:13px;opacity:.6">Fähigkeit unten antippen, dann einen Wusel antippen. Wischen verschiebt die Ansicht.</p>
+</div>
+
+<div class="screen hidden" id="sIntro">
+  <h2 id="iTitle"></h2>
+  <p id="iHint"></p>
+  <p id="iGoal" style="font-size:20px"></p>
+  <div class="skl" id="iSkills"></div>
+  <div class="row"><button class="btn alt" id="iBack">Zurück</button><button class="btn" id="iGo">Los!</button></div>
+</div>
+
+<div class="screen hidden" id="sMenu">
+  <h2>Pause</h2>
+  <div class="row"><button class="btn" id="mResume">Weiter</button><button class="btn alt" id="mRestart">Neustart</button><button class="btn alt" id="mLevels">Levelauswahl</button></div>
+</div>
+
+<div class="screen hidden" id="sResult">
+  <h2 id="rTitle"></h2>
+  <p id="rText" style="font-size:20px"></p>
+  <div class="row"><button class="btn alt" id="rLevels">Levelauswahl</button><button class="btn alt" id="rRetry">Nochmal</button><button class="btn" id="rNext">Nächstes Level</button></div>
+</div>
+
+<script>
+'use strict';
+// ---------------------------------------------------------------- constants
+const H = 160, TPS = 30, LETHAL = 50;
+const SK = ['climb','float','bomb','block','build','bash','dig'];
+const SKINFO = {
+  climb:['🧗','Klettern'], float:['☂️','Schirm'], bomb:['💣','Bombe'], block:['✋','Stopper'],
+  build:['🧱','Bauen'], bash:['⛏️','Tunnel'], dig:['🕳️','Graben']
+};
+const THEMES = [
+  {sky:['#1b1640','#43316b'], hill:'#2a2152', dirt:[[122,78,48],[96,60,38]], top:[95,170,70]},
+  {sky:['#0f2236','#2d5a73'], hill:'#18374d', dirt:[[110,96,140],[84,72,112]], top:[150,210,230]},
+  {sky:['#2b1020','#7a3a3a'], hill:'#3d1a26', dirt:[[150,90,50],[120,66,40]], top:[220,170,80]},
+];
+
+// ---------------------------------------------------------------- levels
+const LEVELS = [
+ { name:'Los geht\'s', w:360, theme:0, total:10, need:5, rate:50, time:240,
+   hint:'Die Wusel kennen den Weg schon fast allein. Lass mindestens 5 ins Häuschen laufen. Probier ruhig die Fähigkeiten aus!',
+   skills:{climb:2,float:2,bomb:1,block:1,build:2,bash:2,dig:2},
+   entrance:{x:50,y:100}, exit:{x:300,y:130},
+   build(T){ T.rect(0,130,360,30); T.ell(180,130,34,10); T.steel(120,150,40,10); } },
+ { name:'Der Graben', w:380, theme:1, total:12, need:7, rate:20, time:300,
+   hint:'Ein Wassergraben! Ein Stopper hält die anderen auf, ein Bauer legt eine Brücke. Den Stopper kannst du am Ende mit einer Bombe erlösen.',
+   skills:{climb:0,float:0,bomb:2,block:2,build:4,bash:0,dig:0},
+   entrance:{x:45,y:92}, exit:{x:330,y:118}, water:[{x:180,w:30,y:148}],
+   build(T){ T.rect(0,122,180,38); T.rect(210,118,170,42); } },
+ { name:'Die Mauer', w:400, theme:0, total:15, need:12, rate:40, time:240,
+   hint:'Eine dicke Erdwand versperrt den Weg. Ein Tunnelgräber schafft das.',
+   skills:{climb:0,float:0,bomb:0,block:0,build:0,bash:3,dig:0},
+   entrance:{x:50,y:100}, exit:{x:340,y:130},
+   build(T){ T.rect(0,130,400,30); T.rect(190,50,36,80); T.ell(208,50,18,8); T.steel(100,148,40,12); } },
+ { name:'Abwärts', w:380, theme:2, total:15, need:12, rate:40, time:240,
+   hint:'Das Ziel liegt eine Etage tiefer. Grab ein Loch – aber nicht auf Stahl!',
+   skills:{climb:0,float:0,bomb:0,block:0,build:0,bash:0,dig:3},
+   entrance:{x:50,y:65}, exit:{x:300,y:140},
+   build(T){ T.rect(0,95,380,25); T.steel(0,95,110,6); T.rect(0,140,380,20); T.ell(80,120,40,6); T.ell(230,140,50,5); } },
+ { name:'Steile Wand', w:400, theme:1, total:15, need:10, rate:30, time:240,
+   hint:'Stahl kann man nicht durchgraben. Aber man kann drüberklettern…',
+   skills:{climb:12,float:0,bomb:0,block:0,build:0,bash:2,dig:0},
+   entrance:{x:50,y:105}, exit:{x:340,y:135},
+   build(T){ T.rect(0,135,400,25); T.steel(200,90,12,45); } },
+ { name:'Fallschirmsprung', w:420, theme:0, total:20, need:16, rate:30, time:240,
+   hint:'Ein tiefer Sturz. Ohne Schirm überlebt das kein Wusel.',
+   skills:{climb:0,float:20,bomb:0,block:1,build:0,bash:0,dig:0},
+   entrance:{x:35,y:18}, exit:{x:360,y:145},
+   build(T){ T.rect(0,45,120,10); T.ell(60,55,60,6); T.rect(0,145,420,15); T.ell(250,145,40,8); } },
+ { name:'Sprengmeister', w:420, theme:2, total:20, need:16, rate:30, time:300,
+   hint:'Zwei Mauern, keine Schaufel. Setz einen Stopper direkt vor die Wand und sprenge ihn.',
+   skills:{climb:0,float:0,bomb:3,block:2,build:0,bash:0,dig:0},
+   entrance:{x:50,y:95}, exit:{x:370,y:125},
+   build(T){ T.rect(0,125,420,35); T.rect(150,85,8,40); T.rect(290,85,8,40); T.steel(0,150,420,10); } },
+ { name:'Großes Finale', w:560, theme:1, total:25, need:18, rate:20, time:420,
+   hint:'Mauer, Graben und Keller – alles auf einmal. Viel Glück!',
+   skills:{climb:0,float:4,bomb:2,block:2,build:5,bash:3,dig:3},
+   entrance:{x:40,y:80}, exit:{x:500,y:152}, water:[{x:250,w:30,y:148}],
+   build(T){ T.rect(0,110,560,50); T.rect(130,55,22,55); T.ell(141,55,11,6); T.cut(250,110,30,50); T.cut(380,128,160,24); T.steel(540,110,20,50); } },
+];
+
+// ---------------------------------------------------------------- terrain
+let W = 360, mat, tcv, tctx, timg, tdirty = true, theme = THEMES[0];
+function idx(x,y){ return y*W + x; }
+function solid(x,y){ x|=0; y|=0; if (x<0||x>=W) return true; if (y<0||y>=H) return false; return mat[idx(x,y)] !== 0; }
+function steelAt(x,y){ x|=0; y|=0; if (x<0||x>=W) return true; if (y<0||y>=H) return false; return mat[idx(x,y)] === 2; }
+function hash(x,y){ let h = (x*374761393 + y*668265263) | 0; h = (h ^ (h>>>13)) * 1274126177 | 0; return (h ^ (h>>>16)) & 255; }
+function paint(x,y){
+  const i = idx(x,y), m = mat[i], d = timg.data, o = i*4;
+  if (m === 0) { d[o+3] = 0; return; }
+  const n = hash(x,y);
+  let r,g,b;
+  if (m === 2) { // steel
+    const edge = (x%10===0)||(y%10===0), rivet = (x%10===5&&y%10===5);
+    const v = rivet ? 200 : edge ? 95 : 135 + (n&15);
+    r = v; g = v; b = v + 12;
+  } else if (m === 3) { // brick
+    const v = (x%6===0) ? 150 : 205 + (n&15);
+    r = v; g = v*0.8; b = v*0.55;
+  } else {
+    let top = 0; for (let k=1;k<=3;k++) if (y-k<0 || mat[idx(x,y-k)]===0) { top = k; break; }
+    const base = theme.dirt[(n>>3)&1];
+    if (top && n%7 !== 0) { const t = theme.top; r=t[0]+(n&15); g=t[1]+(n&15); b=t[2]; }
+    else { const f = 0.85 + (n&31)/160; r=base[0]*f; g=base[1]*f; b=base[2]*f; }
+  }
+  d[o]=r; d[o+1]=g; d[o+2]=b; d[o+3]=255;
+}
+function setPix(x,y,m){ if (x<0||x>=W||y<0||y>=H) return; mat[idx(x,y)] = m; paint(x,y); tdirty = true; }
+function clearPix(x,y){
+  if (x<0||x>=W||y<0||y>=H) return false;
+  const i = idx(x,y); if (mat[i]===0 || mat[i]===2) return false;
+  mat[i] = 0; timg.data[i*4+3] = 0; tdirty = true; return true;
+}
+const T = {
+  rect(x,y,w,h,m=1){ for (let j=Math.max(0,y);j<Math.min(H,y+h);j++) for (let i=Math.max(0,x);i<Math.min(W,x+w);i++) mat[idx(i,j)] = m; },
+  steel(x,y,w,h){ this.rect(x,y,w,h,2); },
+  cut(x,y,w,h){ this.rect(x,y,w,h,0); },
+  ell(cx,cy,rx,ry,m=1){
+    for (let j=Math.floor(cy-ry); j<=cy+ry; j++) for (let i=Math.floor(cx-rx); i<=cx+rx; i++) {
+      if (i<0||i>=W||j<0||j>=H) continue;
+      const dx=(i-cx)/rx, dy=(j-cy)/ry; if (dx*dx+dy*dy<=1) mat[idx(i,j)] = m;
+    }
+  },
+};
+function buildTerrain(L){
+  W = L.w; theme = THEMES[L.theme];
+  mat = new Uint8Array(W*H);
+  L.build(T);
+  tcv = document.createElement('canvas'); tcv.width = W; tcv.height = H;
+  tctx = tcv.getContext('2d'); timg = tctx.createImageData(W,H);
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++) paint(x,y);
+  tdirty = true;
+}
+
+// ---------------------------------------------------------------- sound
+let actx = null;
+function beep(f, dur=0.08, type='square', vol=0.05, slide=0){
+  try {
+    if (!actx) actx = new (window.AudioContext||window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.type = type; o.frequency.setValueAtTime(f,t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30,f+slide), t+dur);
+    g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t+dur+0.02);
+  } catch(e) {}
+}
+
+// ---------------------------------------------------------------- game state
+let L, LI = 0, crs = [], parts = [], skills = {}, selSkill = null;
+let tickN = 0, spawned = 0, saved = 0, lost = 0, nextSpawn = 0, rate = 50, timeLeft = 0;
+let paused = false, fast = false, nuking = false, running = false, ended = false, endTimer = 0;
+let camX = 0, hatchOpen = 0;
+
+function startLevel(i){
+  LI = i; L = LEVELS[i];
+  buildTerrain(L);
+  crs = []; parts = []; skills = Object.assign({}, L.skills);
+  tickN = 0; spawned = 0; saved = 0; lost = 0; nextSpawn = 45; rate = L.rate; timeLeft = L.time;
+  paused = false; fast = false; nuking = false; ended = false; endTimer = 0; hatchOpen = 0;
+  selSkill = SK.find(s => skills[s] > 0) || null;
+  running = true;
+  layout();
+  camX = L.entrance.x - viewW()/2; clampCam();
+  buildSkillButtons(); updateUI(); drawMiniBase();
+}
+
+function spawnInterval(){ return Math.round(10 + (99-rate)*0.5); }
+
+function aliveCount(){ return crs.length; }
+
+function tick(){
+  tickN++;
+  if (hatchOpen < 1) hatchOpen = Math.min(1, hatchOpen + 0.04);
+  if (!nuking && spawned < L.total && tickN >= nextSpawn && hatchOpen >= 1) {
+    crs.push({x:L.entrance.x, y:L.entrance.y, dir:1, st:'fall', fd:0, t:0, climber:false, floater:false, bombT:-1, bricks:0, id:spawned});
+    spawned++; nextSpawn = tickN + spawnInterval();
+  }
+  for (const c of crs) update(c);
+  crs = crs.filter(c => !c.gone);
+  for (const p of parts) { p.x += p.vx; p.y += p.vy; p.vy += p.g; p.life--; }
+  parts = parts.filter(p => p.life > 0);
+  if (tickN % TPS === 0 && !ended) { timeLeft--; if (timeLeft <= 0) { timeLeft = 0; finish(); } }
+  if (!ended && (spawned >= L.total || nuking) && crs.length === 0) { endTimer++; if (endTimer > 30) finish(); }
+}
+
+function die(c, how){
+  if (c.st === 'splat' || c.st === 'drown' || c.gone) return;
+  c.t = 0; lost++;
+  if (how === 'out') { c.gone = true; return; }
+  c.st = how; c.bombT = -1;
+  if (how === 'splat') beep(110, 0.15, 'sawtooth', 0.05, -60);
+  if (how === 'drown') beep(500, 0.25, 'sine', 0.05, -380);
+}
+
+function land(c){
+  if (c.fd > LETHAL && c.st !== 'float') { die(c,'splat'); return; }
+  c.st = 'walk'; c.t = 0; c.fd = 0;
+}
+
+function explode(c){
+  const cx = c.x, cy = c.y - 6, rx = 14, ry = 12;
+  for (let j=Math.floor(cy-ry); j<=cy+ry; j++) for (let i=Math.floor(cx-rx); i<=cx+rx; i++) {
+    const dx=(i-cx)/rx, dy=(j-cy)/ry; if (dx*dx+dy*dy<=1) clearPix(i,j);
+  }
+  for (let k=0;k<26;k++) { const a = Math.random()*Math.PI*2, s = 0.6+Math.random()*2.2;
+    parts.push({x:cx, y:cy, vx:Math.cos(a)*s, vy:Math.sin(a)*s-1, g:0.12, life:22+Math.random()*16, col: k%3 ? '#f2b632' : '#47d6c8'}); }
+  beep(70, 0.35, 'sawtooth', 0.08, -40);
+  lost++; c.gone = true;
+}
+
+function inWater(c){
+  if (!L.water) return false;
+  for (const w of L.water) if (c.x >= w.x && c.x < w.x+w.w && c.y >= w.y) return true;
+  return false;
+}
+
+function update(c){
+  c.t++;
+  if (c.st === 'splat' || c.st === 'drown') { if (c.t > 20) c.gone = true; return; }
+  if (c.st === 'exit') { if (c.t > 14) { c.gone = true; } return; }
+  if (c.bombT > 0) { c.bombT--; if (c.bombT === 0) { explode(c); return; } }
+
+  switch (c.st) {
+    case 'walk': if (tickN % 2 === 0) walkStep(c); break;
+    case 'fall': fallStep(c); break;
+    case 'float': floatStep(c); break;
+    case 'climb': if (tickN % 2 === 0) climbStep(c); break;
+    case 'block': if (!solid(c.x,c.y)) { c.st='fall'; c.fd=0; } break;
+    case 'build': if (tickN % 2 === 0) buildStep(c); break;
+    case 'bash': if (tickN % 2 === 0) bashStep(c); break;
+    case 'dig': if (tickN % 4 === 0) digStep(c); break;
+  }
+  if (c.gone || c.st === 'splat' || c.st === 'drown') return;
+  if (c.y >= H) { die(c,'out'); return; }
+  if (inWater(c)) { die(c,'drown'); return; }
+  if ((c.st === 'walk' || c.st === 'fall' || c.st === 'float') && Math.abs(c.x - L.exit.x) <= 3 && c.y >= L.exit.y-8 && c.y <= L.exit.y+2) {
+    c.st = 'exit'; c.t = 0; c.bombT = -1; saved++; beep(660, 0.06, 'square', 0.04); setTimeout(()=>beep(990,0.08,'square',0.04),70);
+  }
+}
+
+function walkStep(c){
+  for (const b of crs) {
+    if (b !== c && b.st === 'block' && Math.abs(b.x-c.x) <= 5 && Math.abs(b.y-c.y) <= 8 && (b.x-c.x)*c.dir > 0) { c.dir = -c.dir; break; }
+  }
+  const nx = c.x + c.dir;
+  if (solid(nx, c.y)) {
+    let ny = c.y, up = 0;
+    while (solid(nx, ny-1) && up < 6) { ny--; up++; }
+    if (solid(nx, ny-1)) { if (c.climber) { c.st = 'climb'; c.t = 0; } else c.dir = -c.dir; return; }
+    c.x = nx; c.y = ny;
+  } else {
+    let ny = c.y, d = 0;
+    while (!solid(nx, ny) && d < 3) { ny++; d++; }
+    c.x = nx; c.y = ny;
+    if (!solid(nx, ny)) { c.st = 'fall'; c.fd = d; c.t = 0; }
+  }
+}
+function fallStep(c){
+  for (let i=0;i<3;i++) {
+    if (solid(c.x, c.y)) { land(c); return; }
+    c.y++; c.fd++;
+    if (c.y >= H) return;
+    if (c.floater && c.fd > 14) { c.st = 'float'; c.t = 0; return; }
+  }
+}
+function floatStep(c){
+  if (solid(c.x, c.y)) { c.st = 'walk'; c.fd = 0; return; }
+  c.y++;
+}
+function climbStep(c){
+  if (solid(c.x, c.y-11)) { c.dir = -c.dir; c.x += c.dir; c.st = 'fall'; c.fd = 0; return; }
+  if (!solid(c.x+c.dir, c.y) && !solid(c.x+c.dir, c.y-6)) { c.st = 'fall'; c.fd = 0; return; } // wall vanished
+  c.y--;
+  if (!solid(c.x+c.dir, c.y-1)) {
+    c.x += c.dir;
+    while (c.y > 0 && solid(c.x, c.y-1)) c.y--;
+    c.st = solid(c.x, c.y) ? 'walk' : 'fall'; c.fd = 0; c.t = 0;
+  }
+}
+function buildStep(c){
+  if (!solid(c.x, c.y)) { c.st = 'fall'; c.fd = 0; return; }
+  if (c.t % 8 !== 0) return;
+  for (let i=0;i<6;i++) { const px = c.x + c.dir*i; if (!solid(px, c.y-1)) setPix(px, c.y-1, 3); }
+  c.bricks++;
+  beep(300 + c.bricks*25, 0.04, 'triangle', 0.04);
+  c.y -= 1;
+  for (let s=0;s<3;s++) {
+    const nx = c.x + c.dir;
+    if (solid(nx, c.y-1) || solid(nx, c.y-8)) { c.st = 'walk'; c.dir = -c.dir; return; }
+    c.x = nx;
+  }
+  if (c.bricks >= 12) { c.st = 'walk'; c.t = 0; beep(200,0.12,'triangle',0.05); }
+}
+function bashStep(c){
+  if (!solid(c.x, c.y)) { let d=0; while(!solid(c.x,c.y)&&d<2){c.y++;d++;} if(!solid(c.x,c.y)){ c.st='fall'; c.fd=d; return; } }
+  let any = false, steel = false;
+  for (let dx=1; dx<=8; dx++) for (let dy=1; dy<=9; dy++) {
+    const px = c.x + c.dir*dx, py = c.y - dy;
+    if (dx <= 5 && steelAt(px,py)) steel = true;
+    if (solid(px,py)) any = true;
+  }
+  if (steel) { c.st = 'walk'; c.dir = -c.dir; beep(1400,0.05,'square',0.03); return; }
+  if (!any) { c.st = 'walk'; c.t = 0; return; }
+  for (let dx=1; dx<=5; dx++) for (let dy=1; dy<=10; dy++) clearPix(c.x + c.dir*dx, c.y - dy);
+  if (Math.random() < 0.5) parts.push({x:c.x+c.dir*5, y:c.y-4, vx:-c.dir*Math.random(), vy:-Math.random(), g:0.15, life:12, col:'#8a5a36'});
+  c.x += c.dir;
+}
+function digStep(c){
+  let any = false, steel = false;
+  for (let dx=-4; dx<=4; dx++) { if (steelAt(c.x+dx, c.y)) steel = true; if (solid(c.x+dx, c.y)) any = true; }
+  if (steel) { c.st = 'walk'; beep(1400,0.05,'square',0.03); return; }
+  if (!any) { c.st = 'fall'; c.fd = 0; return; }
+  for (let dx=-4; dx<=4; dx++) clearPix(c.x+dx, c.y);
+  if (Math.random() < 0.5) parts.push({x:c.x+(Math.random()*8-4), y:c.y-1, vx:Math.random()*2-1, vy:-1-Math.random(), g:0.15, life:12, col:'#8a5a36'});
+  c.y++;
+}
+
+const ACTIVE = ['walk','bash','dig','build'];
+function canApply(c, sk){
+  if (['splat','drown','exit'].includes(c.st) || c.gone) return false;
+  switch (sk) {
+    case 'climb': return !c.climber && c.st !== 'block';
+    case 'float': return !c.floater && c.st !== 'block';
+    case 'bomb': return c.bombT < 0;
+    case 'block': return ACTIVE.includes(c.st);
+    default: return ACTIVE.includes(c.st) && c.st !== sk;
+  }
+}
+function applySkill(c, sk){
+  if (!sk || skills[sk] <= 0 || !canApply(c, sk)) return false;
+  switch (sk) {
+    case 'climb': c.climber = true; break;
+    case 'float': c.floater = true; break;
+    case 'bomb': c.bombT = 5*TPS; break;
+    case 'block': c.st = 'block'; break;
+    case 'build': c.st = 'build'; c.bricks = 0; c.t = 0; break;
+    case 'bash': c.st = 'bash'; c.t = 0; break;
+    case 'dig': c.st = 'dig'; c.t = 0; break;
+  }
+  skills[sk]--; beep(880, 0.05, 'square', 0.04); updateSkillButtons();
+  return true;
+}
+function pick(wx, wy){
+  let best = null, bd = 15, near = false;
+  for (const c of crs) {
+    const d = Math.hypot(c.x - wx, (c.y-5) - wy);
+    if (d < 15) near = true;
+    if (d < bd && canApply(c, selSkill)) { bd = d; best = c; }
+  }
+  if (best) applySkill(best, selSkill);
+  else if (near) beep(140, 0.08, 'square', 0.03);
+}
+function nuke(){
+  if (nuking || !running || ended) return;
+  nuking = true; let k = 0;
+  for (const c of crs) if (c.bombT < 0 && !['splat','drown','exit'].includes(c.st)) c.bombT = 5*TPS + (k++)*3;
+  beep(220, 0.3, 'sawtooth', 0.05, 200);
+}
+function finish(){
+  if (ended) return;
+  ended = true; running = false;
+  const win = saved >= L.need;
+  if (win) {
+    const best = getProgress(); best[LI] = Math.max(best[LI]||0, saved); setProgress(best);
+  }
+  $('rTitle').textContent = win ? 'Geschafft! 🎉' : 'Leider nicht…';
+  $('rText').textContent = `${saved} von ${L.total} Wuseln gerettet (benötigt: ${L.need}).`;
+  $('rNext').classList.toggle('hidden', !win || LI >= LEVELS.length-1);
+  show('sResult');
+  if (win) [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,0.12,'square',0.04),i*110));
+  else [300,250,200].forEach((f,i)=>setTimeout(()=>beep(f,0.15,'triangle',0.05),i*150));
+}
+
+// ---------------------------------------------------------------- progress
+function getProgress(){ try { return JSON.parse(localStorage.getItem('wuseltrupp_best')||'{}'); } catch(e) { return {}; } }
+function setProgress(p){ try { localStorage.setItem('wuseltrupp_best', JSON.stringify(p)); } catch(e) {} }
+
+// ---------------------------------------------------------------- rendering
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), mini = $('mini'), mctx = mini.getContext('2d');
+let scale = 1, offX = 0, dpr = 1;
+const stars = Array.from({length:70}, () => [Math.random(), Math.random()*0.6, Math.random()*1.2+0.3]);
+function layout(){
+  dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.max(1, Math.round(r.width*dpr)); cv.height = Math.max(1, Math.round(r.height*dpr));
+  scale = cv.height / H;
+  offX = W*scale < cv.width ? (cv.width - W*scale)/2 : 0;
+  clampCam();
+}
+function viewW(){ return cv.width / scale; }
+function clampCam(){ camX = Math.max(0, Math.min(camX, W - viewW())); if (W <= viewW()) camX = 0; }
+
+function drawCreature(c){
+  const x = Math.round(c.x), y = Math.round(c.y), d = c.dir;
+  if (c.st === 'splat') {
+    ctx.fillStyle = '#47d6c8'; const s = Math.min(c.t,6);
+    ctx.fillRect(x-3-s/2, y-2, 6+s, 2); ctx.fillStyle = '#2a9d92'; ctx.fillRect(x-2, y-3, 4, 1); return;
+  }
+  if (c.st === 'drown') {
+    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    for (let k=0;k<3;k++) ctx.fillRect(x-2+k*2, y-4-((c.t*0.6+k*5)%12), 1, 1); return;
+  }
+  ctx.save();
+  if (c.st === 'exit') { ctx.globalAlpha = 1 - c.t/15; }
+  const step = (c.st === 'walk' && (tickN>>2)%2) ? 1 : 0;
+  // umbrella
+  if (c.st === 'float') {
+    ctx.fillStyle = '#e74c3c'; ctx.fillRect(x-5, y-18, 10, 2); ctx.fillRect(x-3, y-19, 6, 1);
+    ctx.fillStyle = '#fff'; ctx.fillRect(x-1, y-18, 2, 2);
+    ctx.fillStyle = '#ddd'; ctx.fillRect(x, y-16, 1, 6);
+  }
+  // feet
+  ctx.fillStyle = '#f08a4b';
+  if (c.st === 'climb') { ctx.fillRect(x+(d>0?1:-2), y-2, 2, 1); ctx.fillRect(x+(d>0?1:-2), y-5, 2, 1); }
+  else { ctx.fillRect(x-2-step, y-1, 2, 1); ctx.fillRect(x+1+step, y-1, 2, 1); }
+  // body
+  ctx.fillStyle = '#47d6c8';
+  ctx.fillRect(x-2, y-9, 5, 1); ctx.fillRect(x-3, y-8, 7, 5); ctx.fillRect(x-2, y-3, 5, 1);
+  ctx.fillStyle = '#2a9d92'; ctx.fillRect(x-3, y-4, 7, 1); ctx.fillRect(x-2, y-3, 5, 1);
+  // sprout
+  ctx.fillStyle = '#9be15d'; ctx.fillRect(x, y-10, 1, 1); ctx.fillRect(x+(d>0?-1:1), y-11, 1, 1);
+  // eye
+  const ex = d > 0 ? x : x-1;
+  ctx.fillStyle = '#fff'; ctx.fillRect(ex, y-8, 2, 2);
+  ctx.fillStyle = '#1a1430'; ctx.fillRect(d > 0 ? ex+1 : ex, y-7, 1, 1);
+  // role details
+  if (c.st === 'block') { ctx.fillStyle = '#47d6c8'; ctx.fillRect(x-5, y-7, 2, 1); ctx.fillRect(x+4, y-7, 2, 1); ctx.fillStyle='#f2b632'; ctx.fillRect(x-6,y-8,1,2); ctx.fillRect(x+6,y-8,1,2); }
+  if (c.st === 'build') { ctx.fillStyle = '#e6b07a'; ctx.fillRect(x+d*3 - (d<0?2:0), y-6, 3, 2); }
+  if (c.st === 'bash') { ctx.fillStyle = '#bbb'; const sw = (tickN>>1)%2; ctx.fillRect(x+d*4, y-(sw?8:5), 1, 3); ctx.fillStyle='#8a5a36'; ctx.fillRect(x+d*3, y-6, 1, 1); }
+  if (c.st === 'dig') { ctx.fillStyle = '#bbb'; const sw = (tickN>>1)%2; ctx.fillRect(x-3+sw*5, y-1, 2, 1); ctx.fillRect(x-3+sw*5, y-4, 1, 3); }
+  if (c.climber && c.st !== 'climb') { ctx.fillStyle = '#f2b632'; ctx.fillRect(x-d*3, y-6, 1, 1); }
+  ctx.restore();
+  if (c.bombT > 0) {
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(String(Math.ceil(c.bombT/TPS)), x+0.5, y-12 - (c.st==='float'?8:0));
+  }
+}
+
+function drawEntrance(){
+  const e = L.entrance, x = e.x, y = e.y;
+  ctx.fillStyle = '#5a3a22'; ctx.fillRect(x-11, y-14, 22, 10);
+  ctx.fillStyle = '#7b5232'; ctx.fillRect(x-11, y-14, 22, 2); ctx.fillRect(x-11, y-8, 22, 1);
+  ctx.fillStyle = '#2a1a10'; ctx.fillRect(x-8, y-4, 16, 1);
+  const o = hatchOpen * 7;
+  ctx.fillStyle = '#9b6a3f'; ctx.fillRect(x-8, y-4, 8-o, 2); ctx.fillRect(x+o, y-4, 8-o, 2);
+  ctx.fillStyle = '#f2b632'; ctx.fillRect(x-1, y-12, 2, 2);
+}
+function drawExit(){
+  const e = L.exit, x = e.x, y = e.y;
+  ctx.fillStyle = '#c24f3a'; ctx.beginPath(); ctx.moveTo(x-12, y-14); ctx.lineTo(x, y-23); ctx.lineTo(x+12, y-14); ctx.fill();
+  ctx.fillStyle = '#e9d7a8'; ctx.fillRect(x-9, y-14, 18, 14);
+  ctx.fillStyle = '#1a1018'; ctx.fillRect(x-4, y-11, 8, 11);
+  const fl = (tickN>>2)%3;
+  ctx.fillStyle = ['#f2b632','#ffd36b','#f08a4b'][fl]; ctx.fillRect(x-3, y-10, 6, 1);
+  ctx.fillStyle = '#f2b632'; ctx.fillRect(x+10, y-24, 1, 10); ctx.fillStyle = (tickN>>3)%2 ? '#47d6c8':'#9be15d'; ctx.fillRect(x+11, y-24, 5, 3);
+}
+function drawWater(){
+  if (!L.water) return;
+  for (const w of L.water) {
+    ctx.fillStyle = 'rgba(40,120,220,.75)'; ctx.fillRect(w.x, w.y, w.w, H-w.y);
+    ctx.fillStyle = 'rgba(160,220,255,.9)';
+    for (let i=0;i<w.w;i++) { const h = Math.sin((i+tickN*0.4)/3) > 0.3 ? 1 : 0; ctx.fillRect(w.x+i, w.y-h, 1, 1); }
+  }
+}
+function render(){
+  const th = theme;
+  ctx.setTransform(1,0,0,1,0,0);
+  const g = ctx.createLinearGradient(0,0,0,cv.height); g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]);
+  ctx.fillStyle = g; ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.fillStyle = 'rgba(255,255,255,.7)';
+  for (const s of stars) ctx.fillRect(((s[0]*cv.width*1.5 - camX*scale*0.15) % (cv.width*1.5) + cv.width*1.5) % (cv.width*1.5), s[1]*cv.height, s[2]*dpr, s[2]*dpr);
+  if (!L) return;
+  ctx.setTransform(scale,0,0,scale, offX - camX*scale, 0);
+  ctx.imageSmoothingEnabled = false;
+  // parallax hills
+  ctx.fillStyle = th.hill; ctx.beginPath(); ctx.moveTo(camX, H);
+  for (let sx=0; sx<=viewW()+4; sx+=4) { const wx = camX + sx, px = wx*0.5 + camX*0.5; ctx.lineTo(wx, 95 + Math.sin(px/37)*14 + Math.sin(px/13)*5); }
+  ctx.lineTo(camX+viewW()+4, H); ctx.fill();
+  if (tdirty) { tctx.putImageData(timg,0,0); tdirty = false; }
+  ctx.drawImage(tcv, 0, 0);
+  drawEntrance(); drawExit();
+  for (const c of crs) drawCreature(c);
+  for (const p of parts) { ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, 1, 1); }
+  drawWater();
+  if (W*scale < cv.width) { ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle = '#0d0b1a'; ctx.fillRect(0,0,offX,cv.height); ctx.fillRect(offX+W*scale,0,cv.width,cv.height); }
+}
+let miniBase = null;
+function drawMiniBase(){
+  miniBase = document.createElement('canvas'); miniBase.width = mini.width; miniBase.height = mini.height;
+}
+function renderMini(){
+  if (!L) return;
+  const mw = mini.width, mh = mini.height, sx = mw / W, sy = mh / H;
+  mctx.fillStyle = '#000'; mctx.fillRect(0,0,mw,mh);
+  mctx.imageSmoothingEnabled = true; mctx.drawImage(tcv, 0, 0, mw, mh);
+  mctx.fillStyle = '#47d6c8';
+  for (const c of crs) mctx.fillRect(c.x*sx-0.5, c.y*sy-1.5, 1.5, 1.5);
+  mctx.fillStyle = '#f2b632'; mctx.fillRect(L.exit.x*sx-1.5, L.exit.y*sy-3, 3, 3);
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1; mctx.strokeRect(camX*sx+0.5, 0.5, Math.min(W,viewW())*sx-1, mh-1);
+}
+
+// ---------------------------------------------------------------- UI
+function show(id){ for (const s of ['sTitle','sIntro','sMenu','sResult']) $(s).classList.toggle('hidden', s !== id); }
+function buildSkillButtons(){
+  const box = $('skillBtns'); box.innerHTML = '';
+  for (const s of SK) {
+    const b = document.createElement('button'); b.className = 'b'; b.id = 'sk_'+s;
+    b.innerHTML = `<span>${SKINFO[s][0]}</span><small id="skc_${s}"></small>`;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); if (skills[s] > 0) { selSkill = s; beep(520,0.03,'square',0.03); updateSkillButtons(); } });
+    box.appendChild(b);
+  }
+  updateSkillButtons();
+}
+function updateSkillButtons(){
+  for (const s of SK) {
+    const b = $('sk_'+s); if (!b) continue;
+    $('skc_'+s).textContent = skills[s] > 0 ? skills[s] : '–';
+    b.disabled = skills[s] <= 0; b.classList.toggle('sel', selSkill === s && skills[s] > 0);
+  }
+}
+function fmt(t){ return Math.floor(t/60) + ':' + String(t%60).padStart(2,'0'); }
+function updateUI(){
+  $('hName').textContent = (LI+1) + '. ' + L.name;
+  $('hOut').textContent = crs.filter(c => !['splat','drown','exit'].includes(c.st)).length;
+  $('hIn').textContent = saved; $('hNeed').textContent = L.need;
+  $('hTime').textContent = fmt(timeLeft);
+  $('rVal').textContent = rate;
+  $('bPause').classList.toggle('on', paused); $('bFast').classList.toggle('on', fast);
+  $('bNuke').classList.toggle('warn', nukeArm > 0 || nuking);
+}
+function buildLevelMenu(){
+  const box = $('levels'); box.innerHTML = ''; const best = getProgress();
+  LEVELS.forEach((lv, i) => {
+    const b = document.createElement('button'); b.className = 'lv' + (best[i] != null ? ' done' : '');
+    b.disabled = i > 0 && best[i-1] == null && best[i] == null;
+    b.innerHTML = `<b>${i+1}</b>${lv.name}${best[i]!=null ? `<br>✔ ${best[i]}/${lv.total}` : ''}`;
+    b.onclick = () => openIntro(i);
+    box.appendChild(b);
+  });
+}
+function openIntro(i){
+  const lv = LEVELS[i]; LI = i;
+  $('iTitle').textContent = `Level ${i+1}: ${lv.name}`;
+  $('iHint').textContent = lv.hint;
+  $('iGoal').textContent = `Rette ${lv.need} von ${lv.total} Wuseln · Zeit ${fmt(lv.time)}`;
+  $('iSkills').innerHTML = SK.filter(s => lv.skills[s] > 0).map(s => `<span>${SKINFO[s][0]}<small>${SKINFO[s][1]} ×${lv.skills[s]}</small></span>`).join('');
+  show('sIntro');
+}
+$('iBack').onclick = () => { buildLevelMenu(); show('sTitle'); };
+$('iGo').onclick = () => { show(null); startLevel(LI); };
+$('mResume').onclick = () => { paused = false; show(null); };
+$('mRestart').onclick = () => { show(null); startLevel(LI); };
+$('mLevels').onclick = () => { running = false; buildLevelMenu(); show('sTitle'); };
+$('rLevels').onclick = () => { buildLevelMenu(); show('sTitle'); };
+$('rRetry').onclick = () => { show(null); startLevel(LI); };
+$('rNext').onclick = () => openIntro(LI+1);
+$('bMenu').onclick = () => { if (!running) return; paused = true; show('sMenu'); };
+$('bPause').onclick = () => { paused = !paused; };
+$('bFast').onclick = () => { fast = !fast; };
+let nukeArm = 0;
+$('bNuke').onclick = () => { if (nukeArm > 0) { nukeArm = 0; nuke(); } else { nukeArm = 45; beep(400,0.05); } };
+let rateHold = null;
+function rateBtn(id, d){
+  const el = $(id);
+  const step = () => { rate = Math.max(L.rate, Math.min(99, rate + d)); };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); step(); clearInterval(rateHold); rateHold = setInterval(step, 90); });
+  for (const ev of ['pointerup','pointerleave','pointercancel']) el.addEventListener(ev, () => clearInterval(rateHold));
+}
+rateBtn('rDown', -1); rateBtn('rUp', 1);
+
+// pointer on playfield: tap = use skill, drag = scroll
+let pd = null;
+cv.addEventListener('pointerdown', e => { pd = {x:e.clientX, y:e.clientY, cam:camX, drag:false}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!pd) return;
+  const dx = e.clientX - pd.x;
+  if (Math.abs(dx) > 10 || Math.abs(e.clientY - pd.y) > 10) pd.drag = true;
+  if (pd.drag) { camX = pd.cam - dx*dpr/scale; clampCam(); }
+});
+cv.addEventListener('pointerup', e => {
+  if (pd && !pd.drag && running && !ended) {
+    const r = cv.getBoundingClientRect();
+    const wx = ((e.clientX - r.left)*dpr - offX)/scale + camX, wy = ((e.clientY - r.top)*dpr)/scale;
+    pick(wx, wy);
+  }
+  pd = null;
+});
+function miniJump(e){ if (!L) return; const r = mini.getBoundingClientRect(); camX = (e.clientX - r.left)/r.width*W - viewW()/2; clampCam(); }
+mini.addEventListener('pointerdown', e => { miniJump(e); mini.setPointerCapture(e.pointerId); mini._d = true; });
+mini.addEventListener('pointermove', e => { if (mini._d) miniJump(e); });
+mini.addEventListener('pointerup', () => { mini._d = false; });
+window.addEventListener('resize', () => { if (L) layout(); });
+window.addEventListener('keydown', e => {
+  if (!running) return;
+  const k = e.key; const n = parseInt(k,10);
+  if (n >= 1 && n <= 7 && skills[SK[n-1]] > 0) { selSkill = SK[n-1]; updateSkillButtons(); }
+  if (k === 'p' || k === ' ') paused = !paused;
+  if (k === 'f') fast = !fast;
+  if (k === 'ArrowLeft') { camX -= 20; clampCam(); }
+  if (k === 'ArrowRight') { camX += 20; clampCam(); }
+});
+window.onAndroidPause = function(){ if (running && !ended) { paused = true; show('sMenu'); } };
+// Android back button hook (called from the Activity)
+window.onAndroidBack = function(){
+  if (!$('sMenu').classList.contains('hidden')) { paused = false; show(null); return true; }
+  if (running && !ended) { paused = true; show('sMenu'); return true; }
+  if (!$('sTitle').classList.contains('hidden')) return false;
+  buildLevelMenu(); show('sTitle'); return true;
+};
+
+// ---------------------------------------------------------------- main loop
+let last = performance.now(), acc = 0, uiT = 0;
+function frame(now){
+  const dt = Math.min(0.1, (now - last)/1000); last = now;
+  if (running && !paused && !ended) {
+    acc += dt * (fast ? 3 : 1);
+    while (acc >= 1/TPS) { tick(); acc -= 1/TPS; if (nukeArm > 0) nukeArm--; }
+  } else acc = 0;
+  if (L) { render(); if ((uiT++ % 6) === 0) { updateUI(); renderMini(); } }
+  requestAnimationFrame(frame);
+}
+buildLevelMenu();
+// preview level 1 behind the title screen
+L = LEVELS[0]; buildTerrain(L); layout(); updateUI(); buildSkillButtons();
+requestAnimationFrame(frame);
+
+// exposed for automated tests
+window.WT = { startLevel, tick, applySkill, get crs(){return crs;}, get saved(){return saved;}, get lost(){return lost;},
+  get ended(){return ended;}, get spawned(){return spawned;}, setRate(r){rate=r;}, nuke, LEVELS, solid };
+</script>
+</body>
+</html>
